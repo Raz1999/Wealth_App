@@ -1,4 +1,4 @@
-import { projectAsset, getAssetCurrentValue } from './calculations.js';
+import { projectAsset, getAssetCurrentValue, salaryContribution } from './calculations.js';
 
 // ─── In-memory state (never persisted to localStorage) ───
 let _horizonMonths = 240;
@@ -76,8 +76,7 @@ function _monthlyTotal(assets, withOverrides) {
     const f = asset.fields;
     if (['checking', 'deposit'].includes(asset.type)) return sum;
     if (['pension', 'hashtalamut'].includes(asset.type)) {
-      const gross = (f.salary || 0) * ((f.employeeContrib || 0) + (f.employerContrib || 0)) / 100;
-      return sum + gross * (1 - (f.depFee || 0) / 100);
+      return sum + salaryContribution(asset) * (1 - (f.depFee || 0) / 100);
     }
     return sum + (f.monthlyContribution || 0);
   }, 0);

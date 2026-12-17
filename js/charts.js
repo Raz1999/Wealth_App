@@ -84,8 +84,8 @@ export function renderProjectionChart(canvasId, datasets, { months = 240 } = {})
         label:           ds.label,
         data:            ds.data.map(p => p.y),
         borderColor:     ds.color ?? '#257de0',
-        backgroundColor: ds.fill ? hexToRgba(ds.color ?? '#257de0', ds.fillOpacity ?? 0.12) : 'transparent',
-        fill:            ds.fill ? 'origin' : false,
+        backgroundColor: ds.fill ? hexToRgba(ds.fillColor ?? ds.color ?? '#257de0', ds.fillOpacity ?? 0.12) : 'transparent',
+        fill:            ds.fill === true ? 'origin' : (ds.fill || false),
         borderDash:      ds.dashed ? [5, 6] : [],
         borderWidth:     ds.width ?? 2,
         pointRadius:     0,
@@ -100,6 +100,7 @@ export function renderProjectionChart(canvasId, datasets, { months = 240 } = {})
       responsive: true,
       maintainAspectRatio: false,
       interaction: { mode: 'index', intersect: false },
+      layout: { padding: { left: 10, right: 10 } },
       plugins: {
         legend: {
           display: datasets.length > 1,

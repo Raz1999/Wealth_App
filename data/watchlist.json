@@ -1,0 +1,4 @@
+{
+  "note": "Add extra Yahoo Finance symbols here (e.g. \"KO\", \"HARL.TA\") to include them in the automatic price feed.",
+  "symbols": []
+}

@@ -1,5 +1,6 @@
 import { t, tr } from '../js/i18n.js';
-import { getLiability, liabilitySummary, extraPaymentImpact, LIABILITY_ICONS } from '../js/liabilities.js';
+import { defaultAssetName } from '../js/assets.js';
+import { listLiabilities, getLiability, liabilitySummary, extraPaymentImpact, LIABILITY_ICONS } from '../js/liabilities.js';
 import { formatCurrency, escapeHtml } from '../js/utils.js';
 import { kpi, pageHeader } from './ui.js';
 
@@ -29,7 +30,7 @@ function monthLabel(offset) {
 
 export function renderLiability(id, type, inflation = 3) {
   const isNew = !id;
-  const l = isNew ? { type, name: '', icon: LIABILITY_ICONS[type] || '📌', fields: {} } : getLiability(id);
+  const l = isNew ? { type, name: defaultAssetName(t('ltype.' + type), listLiabilities().filter(x => x.type === type).map(x => x.name)), icon: LIABILITY_ICONS[type] || '📌', fields: {} } : getLiability(id);
   if (!l) return `<div class="page">${pageHeader(tr('לא נמצא', 'Not found'), { back: '#dashboard' })}</div>`;
   const f = l.fields || {};
   const s = isNew ? null : liabilitySummary(l, inflation);
@@ -61,7 +62,7 @@ export function renderLiability(id, type, inflation = 3) {
 
       <form class="card form-card" onsubmit="window.__saveLiability(event, '${isNew ? 'new' : l.id}', '${l.type}')" novalidate>
         <div class="form-grid-name">
-          ${field('name', t('field.name'), l.name, 'text', { extra: `required placeholder="${tr('למשל: משכנתא — מסלול פריים', 'e.g. Mortgage — prime track')}"` })}
+          ${field('name', t('field.name'), l.name, 'text', { extra: `placeholder="${tr('למשל: משכנתא — מסלול פריים', 'e.g. Mortgage — prime track')}"` })}
           ${field('icon', t('field.icon'), l.icon, 'text', { extra: 'maxlength="4"' })}
         </div>
         ${field('lender', tr('גוף מלווה', 'Lender'), f.lender || '', 'text')}

@@ -1,17 +1,20 @@
 import { t, tr } from '../js/i18n.js';
-import { getAsset } from '../js/assets.js';
+import { getAsset, listAssets, defaultAssetName } from '../js/assets.js';
 import { formatCurrency, escapeHtml } from '../js/utils.js';
-import { getPortfolioEffectiveReturn, getAssetCurrentValue, assetAnnualReturn, projectedTotal, holdingsBreakdown, portfolioTax, feeImpact } from '../js/calculations.js';
-import { donutBlock, kpi, pageHeader, horizonControls, sliceColor, foldSlices, relativeDate } from './ui.js';
+import { getPortfolioEffectiveReturn, getAssetCurrentValue, assetAnnualReturn, projectedTotal, holdingsBreakdown, portfolioTax, feeImpact,
+  ASSET_CLASSES, holdingClass, portfolioOutlook, holdingOutlook, salaryContribution } from '../js/calculations.js';
+import { assetReview, PENSION_TRACKS, PROVIDERS, detectTrack } from '../js/reviews.js';
+import { donutBlock, kpi, pageHeader, horizonControls, sliceColor, foldSlices, relativeDate, helpTip, reviewList, typeColor } from './ui.js';
 
 const esc = v => escapeHtml(v ?? '');
 
 // ─── Form helpers ───────────────────────────────────────────────
-function field(id, labelKey, value = '', type = 'number', { extra = '', hint = '', suffix = '' } = {}) {
+function field(id, label, value = '', type = 'number', { extra = '', hint = '', suffix = '', help = '' } = {}) {
   const num = type === 'number';
+  const text = label.includes('.') && !label.includes(' ') ? t(label) : label;
   return `
     <div class="form-group">
-      <label class="form-label" for="f-${id}">${labelKey.includes('.') ? t(labelKey) : labelKey}</label>
+      <label class="form-label" for="f-${id}">${text}${help ? helpTip(help, text) : ''}</label>
       <div class="input-wrap${suffix ? ' has-suffix' : ''}">
         <input class="form-input" id="f-${id}" name="${id}" type="${type}" value="${esc(value)}"
                ${num ? 'step="any" inputmode="decimal"' : ''} ${extra}>
@@ -21,61 +24,61 @@ function field(id, labelKey, value = '', type = 'number', { extra = '', hint = '
     </div>`;
 }
 
-function select(id, labelKey, options, value = '') {
+function select(id, label, options, value = '', { extra = '', help = '' } = {}) {
+  const text = label.includes('.') && !label.includes(' ') ? t(label) : label;
   const opts = options.map(([v, l]) => `<option value="${v}" ${String(v) === String(value) ? 'selected' : ''}>${l}</option>`).join('');
   return `
     <div class="form-group">
-      <label class="form-label" for="f-${id}">${t(labelKey)}</label>
-      <select class="form-input" id="f-${id}" name="${id}">${opts}</select>
+      <label class="form-label" for="f-${id}">${text}${help ? helpTip(help, text) : ''}</label>
+      <select class="form-input" id="f-${id}" name="${id}" ${extra}>${opts}</select>
     </div>`;
 }
 
+const providerList = () => `<datalist id="providers">${PROVIDERS.map(p => `<option value="${p}">`).join('')}</datalist>`;
 const HINT_FEES = () => tr('מופיע בדוח השנתי או באזור האישי באתר החברה', 'Shown in your annual statement');
 
 // ─── Holdings editor (portfolio) ────────────────────────────────
-const PROJ_MODES = () => [
-  ['manual', tr('ידני (%)', 'Manual (%)')],
-  ['market', 'S&P 500 (~10%)'],
-  ['ta125', tr('ת"א 125 (~8%)', 'TA-125 (~8%)')],
-  ['msci', 'MSCI World (~9%)'],
-  ['historical', tr('CAGR היסטורי', 'Historical CAGR')],
-  ['unknown', tr('לא ידוע (0%)', 'Unknown (0%)')],
-];
+const classOptions = (selected) => Object.entries(ASSET_CLASSES)
+  .map(([k, v]) => `<option value="${k}" ${k === selected ? 'selected' : ''}>${tr(v.he, v.en)}${v.rate != null ? ` (~${v.rate}%)` : ''}</option>`).join('');
 
 export function holdingEditRow(h = {}) {
-  const mode = h.projectionMode || 'manual';
-  const showManual = mode === 'manual' || mode === 'historical';
+  const cls = holdingClass(h);
+  const resolved = h.name
+    ? `<span class="he-res-name">${esc(h.name)}</span>${h.priceSource && h.priceSource !== 'manual' ? `<span class="pill pill-good">${tr('מחיר אוטומטי', 'Auto price')}</span>` : h.ticker ? `<span class="pill">${tr('שווי ידני', 'Manual value')}</span>` : ''}`
+    : '';
   return `
     <div class="holding-edit" data-holding>
-      <div class="he-cell he-ticker">
-        <label class="he-label">${tr('טיקר / מס׳ נייר', 'Ticker / ID')}</label>
-        <input class="form-input" data-f="ticker" value="${esc(h.ticker)}" placeholder="VOO / TEVA.TA" autocapitalize="characters" spellcheck="false">
-      </div>
-      <div class="he-cell he-name">
-        <label class="he-label">${tr('שם', 'Name')}</label>
-        <input class="form-input" data-f="name" value="${esc(h.name)}" placeholder="${tr('יתמלא אוטומטית', 'auto-filled')}">
-      </div>
-      <div class="he-cell">
-        <label class="he-label">${tr('כמות יחידות', 'Quantity')}</label>
-        <input class="form-input" data-f="quantity" type="number" step="any" inputmode="decimal" value="${h.quantity ?? ''}">
-      </div>
-      <div class="he-cell">
-        <label class="he-label">${tr('עלות כוללת ₪', 'Cost basis ₪')}</label>
-        <input class="form-input" data-f="costBasis" type="number" step="any" inputmode="decimal" value="${h.costBasis ?? ''}" placeholder="${tr('לחישוב רווח ומס', 'for gain & tax')}">
+      <input type="hidden" data-f="name" value="${esc(h.name)}">
+      <input type="hidden" data-f="cg" value="${esc(h.cg)}">
+      <div class="he-cell he-search">
+        <label class="he-label">${tr('נייר — שם, סימבול או מספר נייר', 'Security — name, symbol or ID')}</label>
+        <div class="ac-wrap">
+          <input class="form-input" dir="auto" data-f="ticker" value="${esc(h.ticker)}" placeholder="${tr('למשל: S&P, VOO, טבע, ביטקוין', 'e.g. S&P, VOO, Teva, Bitcoin')}"
+                 autocomplete="off" autocapitalize="characters" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false"
+                 oninput="window.__acInput(this)" onkeydown="window.__acKey(event,this)" onfocus="window.__acInput(this)" onblur="setTimeout(()=>window.__acClose(this),150)">
+          <ul class="ac-list" role="listbox" hidden></ul>
+        </div>
+        <div class="he-resolved">${resolved}</div>
       </div>
       <div class="he-cell">
-        <label class="he-label">${tr('שווי נוכחי ₪', 'Value ₪')}</label>
-        <input class="form-input" data-f="totalValue" type="number" step="any" inputmode="decimal" value="${h.totalValue ?? ''}" placeholder="${tr('או כמות × מחיר', 'or qty × price')}">
+        <label class="he-label">${tr('כמות נוכחית', 'Quantity')}</label>
+        <input class="form-input" data-f="quantity" type="number" step="any" inputmode="decimal" value="${h.quantity ?? ''}" oninput="window.__holdingQty(this)">
       </div>
       <div class="he-cell">
-        <label class="he-label">${tr('הנחת תשואה', 'Return assumption')}</label>
-        <select class="form-input" data-f="projectionMode" onchange="this.closest('[data-holding]').querySelector('.he-manual').hidden=!(this.value==='manual'||this.value==='historical')">
-          ${PROJ_MODES().map(([v, l]) => `<option value="${v}" ${v === mode ? 'selected' : ''}>${l}</option>`).join('')}
-        </select>
+        <label class="he-label">${tr('שווי נוכחי ₪', 'Current value ₪')}</label>
+        <input class="form-input" data-f="totalValue" type="number" step="any" inputmode="decimal" value="${h.totalValue ?? ''}" placeholder="${tr('מחושב אוטומטית', 'auto')}">
       </div>
-      <div class="he-cell he-manual" ${showManual ? '' : 'hidden'}>
-        <label class="he-label">${tr('תשואה %', 'Return %')}</label>
-        <input class="form-input" data-f="manualReturn" type="number" step="any" inputmode="decimal" value="${h.manualReturn ?? ''}" placeholder="7">
+      <div class="he-cell">
+        <label class="he-label">${tr('שינוי מעלות ₪', 'Change from cost ₪')} ${helpTip(tr('הרווח או ההפסד מאז הקנייה, כפי שמופיע באפליקציית ההשקעות (למשל ‎+1,250 או ‎-300). לא חובה — משמש לחישוב רווח ומס משוער.', 'Gain/loss since purchase, as your broker app shows it (e.g. +1,250 or -300). Optional — used for gain and estimated tax.'))}</label>
+        <input class="form-input" data-f="gainILS" type="number" step="any" inputmode="decimal" value="${h.gainILS ?? (h.costBasis && h.totalValue ? Math.round(h.totalValue - h.costBasis) : '')}" placeholder="${tr('לא חובה', 'optional')}">
+      </div>
+      <div class="he-cell he-class">
+        <label class="he-label">${tr('סוג השקעה', 'Type')} ${helpTip(tr('קובע את הנחת התשואה והסיכון לתחזית. נבחר אוטומטית לניירות מהרשימה; אפשר לשנות.', 'Sets the return and risk assumption. Auto-selected for known securities; you can change it.'))}</label>
+        <select class="form-input" data-f="assetClass" onchange="this.closest('[data-holding]').querySelector('.he-manual').hidden=this.value!=='manual'">${classOptions(cls)}</select>
+      </div>
+      <div class="he-cell he-manual" ${cls === 'manual' ? '' : 'hidden'}>
+        <label class="he-label">${tr('תשואה שנתית %', 'Annual return %')}</label>
+        <input class="form-input" data-f="manualReturn" type="number" step="any" inputmode="decimal" value="${h.manualReturn ?? ''}" placeholder="6">
       </div>
       <button type="button" class="icon-btn he-remove" onclick="this.closest('[data-holding]').remove()" aria-label="${tr('הסר נייר', 'Remove holding')}">✕</button>
     </div>`;
@@ -85,34 +88,48 @@ export function holdingEditRow(h = {}) {
 function formPortfolio(f) {
   return `
     <div class="form-grid-2">
-      ${field('broker', 'field.broker', f.broker || '', 'text', { extra: 'placeholder="IBKR / מיטב / אקסלנס"' })}
-      ${field('managementFee', 'field.managementFee', f.managementFee ?? 0, 'number', { suffix: '%', hint: tr('דמי ניהול/משמרת שנתיים', 'annual custody/management fee') })}
+      ${field('broker', tr('בית השקעות / ברוקר', 'Broker'), f.broker || '', 'text', { extra: 'placeholder="IBKR / מיטב / אקסלנס / בנק"' })}
+      ${field('managementFee', 'field.managementFee', f.managementFee ?? 0, 'number', { suffix: '%', help: tr('דמי ניהול/משמרת שנתיים שהבנק או הברוקר גובים מהתיק. אצל ברוקרים זולים — 0%.', 'Annual custody/management fee. Often 0% at discount brokers.') })}
     </div>
     <div class="form-grid-2">
-      ${field('monthlyContribution', 'field.monthlyContrib', f.monthlyContribution || 0, 'number', { suffix: '₪' })}
-      ${field('cash', tr('מזומן בתיק (₪)', 'Cash in account (₪)'), f.cash || 0, 'number', { suffix: '₪' })}
+      ${field('monthlyContribution', 'field.monthlyContrib', f.monthlyContribution || 0, 'number', { suffix: '₪', help: tr('כמה אתה מוסיף לתיק בחודש בממוצע. משמש לתחזית.', 'How much you add per month on average.') })}
+      ${field('cash', tr('יתרת מזומן בתיק', 'Cash balance'), f.cash || 0, 'number', { suffix: '₪' })}
     </div>
-    <div class="subhead">${tr('אחזקות', 'Holdings')}</div>
-    <p class="form-hint">${tr('הזן טיקר וכמות — המחיר והשווי יתעדכנו אוטומטית (מניות ישראליות: TEVA.TA או מספר נייר). קרנות נאמנות שלא נמצאות — הזן שווי ידנית.', 'Enter ticker and quantity — price and value update automatically. For funds not found, enter the value manually.')}</p>
+    <div class="subhead">${tr('האחזקות שלך', 'Your holdings')}</div>
+    <div class="callout small">
+      💡 ${tr('העתק מאפליקציית ההשקעות רק שלושה נתונים: <strong>שם הנייר</strong>, <strong>כמות</strong> ו<strong>שווי נוכחי</strong>. לניירות מהרשימה המחיר מתעדכן לבד. לקרנות נאמנות ישראליות (מספר נייר) — הזן שווי ועדכן אותו בעדכון החודשי.',
+              'Copy just three things from your broker app: <strong>name</strong>, <strong>quantity</strong> and <strong>current value</strong>. Known securities update automatically; for Israeli funds by ID, enter the value and update it monthly.')}
+    </div>
     <div id="holdings-body" class="holdings-edit-list">
-      ${(f.holdings || []).map(holdingEditRow).join('')}
+      ${(f.holdings || []).map(holdingEditRow).join('') || holdingEditRow({})}
     </div>
     <div class="btn-row">
       <button type="button" class="btn btn-ghost btn-sm" onclick="window.__addHoldingRow()">${t('asset.addHolding')}</button>
     </div>`;
 }
 
+function trackSelect(f, isPension) {
+  const key = f.trackKey || detectTrack(f.track);
+  const opts = [['', tr('— בחר מסלול —', '— choose —')], ...PENSION_TRACKS.map(x => [x.key, tr(x.he, x.en)])];
+  return select('trackKey', tr('מסלול השקעה', 'Investment track'), opts, key, {
+    extra: 'onchange="window.__trackChanged(this)"',
+    help: tr('המסלול קובע במה הכסף מושקע ומכאן את התשואה הצפויה והסיכון. מופיע בדוח השנתי. בחירה כאן מעדכנת אוטומטית את התשואה הצפויה.', 'The track decides how the money is invested — and so expected return and risk. Picking one updates the expected return.'),
+  });
+}
+
 function formPensionLike(f, defaults) {
   return `
+    ${providerList()}
     <div class="form-grid-2">
-      ${field('company', 'field.company', f.company || '', 'text', { extra: 'placeholder="הראל / מגדל / אלטשולר..."' })}
-      ${field('track', 'field.track', f.track || '', 'text', { extra: 'placeholder="מסלול מניות / כללי / לפי גיל"' })}
+      ${field('company', 'field.company', f.company || '', 'text', { extra: 'list="providers" placeholder="הראל / מגדל / אלטשולר..."' })}
+      ${trackSelect(f, defaults.isPension)}
     </div>
-    ${field('currentValue', 'field.currentValue', f.currentValue || 0, 'number', { suffix: '₪', hint: tr('צבירה נוכחית — מהדוח הרבעוני או מ"הר הכסף"', 'current balance from your statement') })}
-    ${field('salary', 'field.salary', f.salary || 0, 'number', { suffix: '₪', hint: tr('השכר המבוטח (ברוטו)', 'insured gross salary') })}
-    <div class="form-grid-2">
-      ${field('employeeContrib', 'field.employeeContrib', f.employeeContrib ?? defaults.emp, 'number', { suffix: '%' })}
-      ${field('employerContrib', 'field.employerContrib', f.employerContrib ?? defaults.empr, 'number', { suffix: '%', hint: defaults.isPension ? tr('תגמולי מעסיק (ללא פיצויים)', 'employer, excluding severance') : '' })}
+    ${field('currentValue', tr('צבירה נוכחית', 'Current balance'), f.currentValue || '', 'number', { suffix: '₪', hint: tr('מהדוח הרבעוני, מהאפליקציה של החברה או מאתר "הר הכסף"', 'from your statement or provider app') })}
+    ${field('salary', 'field.salary', f.salary || '', 'number', { suffix: '₪', help: tr('השכר שממנו מחושבות ההפרשות (ברוטו). מופיע בתלוש תחת "שכר לפנסיה" או "שכר מבוטח".', 'Gross salary the contributions are based on.') })}
+    <div class="form-grid-${defaults.isPension ? '3' : '2'}">
+      ${field('employeeContrib', tr('הפרשת עובד', 'Employee'), f.employeeContrib ?? defaults.emp, 'number', { suffix: '%' })}
+      ${field('employerContrib', tr('הפרשת מעסיק', 'Employer'), f.employerContrib ?? defaults.empr, 'number', { suffix: '%', help: defaults.isPension ? tr('תגמולי מעסיק בלבד, בלי פיצויים (בדרך כלל 6.5%).', 'Employer contribution excluding severance (usually 6.5%).') : '' })}
+      ${defaults.isPension ? field('severanceContrib', tr('פיצויים', 'Severance'), f.severanceContrib ?? 6, 'number', { suffix: '%', help: tr('הפרשת המעסיק לפיצויים: 6% או 8.33%. נכנסת לצבירה ולקצבה.', 'Employer severance: 6% or 8.33%.') }) : ''}
     </div>
     ${defaults.isPension ? `
     <div class="form-grid-2">
@@ -123,13 +140,17 @@ function formPensionLike(f, defaults) {
       ${field('managementFee', 'field.managementFee', f.managementFee ?? 0.5, 'number', { suffix: '%', hint: HINT_FEES() })}
       ${field('liquidityDate', 'field.liquidityDate', f.liquidityDate || '', 'date')}
     </div>`}
-    ${field('expectedReturn', 'field.expectedReturn', f.expectedReturn ?? (defaults.isPension ? 6 : 7), 'number', { suffix: '%', hint: tr('הנחה סבירה לטווח ארוך: 5%–7% (מסלול כללי), 7%–9% (מנייתי)', 'long-run: 5–7% general, 7–9% equity') })}`;
+    ${field('expectedReturn', 'field.expectedReturn', f.expectedReturn ?? (defaults.isPension ? 6 : 7), 'number', { suffix: '%', help: tr('הנחה לטווח ארוך. מתעדכנת לפי המסלול שבחרת; אפשר לשנות ידנית.', 'Long-run assumption; set from the track, editable.') })}`;
 }
 
-function formSimple(f, { defaultReturn = 7, defaultFee = 0, withFee = true, nameField = 'company', valueHint = '' } = {}) {
+function formSimple(f, { defaultReturn = 7, defaultFee = 0, withFee = true, nameField = 'company', withTrack = false } = {}) {
   return `
-    ${field(nameField, 'field.company', f[nameField] || '', 'text')}
-    ${field('currentValue', 'field.currentValue', f.currentValue || 0, 'number', { suffix: '₪', hint: valueHint })}
+    ${providerList()}
+    <div class="form-grid-2">
+      ${field(nameField, 'field.company', f[nameField] || '', 'text', { extra: nameField === 'company' ? 'list="providers"' : '' })}
+      ${withTrack ? trackSelect(f, false) : ''}
+    </div>
+    ${field('currentValue', 'field.currentValue', f.currentValue || '', 'number', { suffix: '₪' })}
     ${field('monthlyContribution', 'field.monthlyContrib', f.monthlyContribution || 0, 'number', { suffix: '₪' })}
     <div class="form-grid-2">
       ${field('expectedReturn', 'field.expectedReturn', f.expectedReturn ?? defaultReturn, 'number', { suffix: '%' })}
@@ -140,7 +161,7 @@ function formSimple(f, { defaultReturn = 7, defaultFee = 0, withFee = true, name
 function formChecking(f) {
   return `
     ${field('bank', 'field.bank', f.bank || '', 'text')}
-    ${field('balance', 'field.balance', f.balance || 0, 'number', { suffix: '₪' })}
+    ${field('balance', 'field.balance', f.balance ?? '', 'number', { suffix: '₪' })}
     ${field('interestRate', 'field.interestRate', f.interestRate || 0, 'number', { suffix: '%' })}`;
 }
 
@@ -148,7 +169,7 @@ function formDeposit(f) {
   return `
     ${field('bank', 'field.bank', f.bank || '', 'text')}
     <div class="form-grid-2">
-      ${field('principal', 'field.principal', f.principal || 0, 'number', { suffix: '₪' })}
+      ${field('principal', 'field.principal', f.principal || '', 'number', { suffix: '₪' })}
       ${field('interestRate', 'field.interestRate', f.interestRate || 0, 'number', { suffix: '%' })}
     </div>
     <div class="form-grid-2">
@@ -161,16 +182,16 @@ function formDeposit(f) {
 function formRealEstate(f) {
   return `
     ${field('address', tr('כתובת / תיאור', 'Address / description'), f.address || '', 'text')}
-    ${field('currentValue', tr('שווי מוערך (₪)', 'Estimated value (₪)'), f.currentValue || 0, 'number', { suffix: '₪', hint: tr('המשכנתא נרשמת בנפרד כהתחייבות', 'Add the mortgage separately as a liability') })}
+    ${field('currentValue', tr('שווי מוערך', 'Estimated value'), f.currentValue || '', 'number', { suffix: '₪', hint: tr('המשכנתא נרשמת בנפרד כהתחייבות', 'Add the mortgage separately as a liability') })}
     <div class="form-grid-2">
-      ${field('expectedReturn', tr('עליית ערך שנתית צפויה (%)', 'Expected appreciation (%)'), f.expectedReturn ?? 3, 'number', { suffix: '%' })}
-      ${field('monthlyRent', tr('שכירות חודשית (₪)', 'Monthly rent (₪)'), f.monthlyRent || 0, 'number', { suffix: '₪' })}
+      ${field('expectedReturn', tr('עליית ערך שנתית צפויה', 'Expected appreciation'), f.expectedReturn ?? 3, 'number', { suffix: '%' })}
+      ${field('monthlyRent', tr('שכירות חודשית', 'Monthly rent'), f.monthlyRent || 0, 'number', { suffix: '₪' })}
     </div>`;
 }
 
 function formCustom(f) {
   return `
-    ${field('currentValue', 'field.currentValue', f.currentValue || 0, 'number', { suffix: '₪' })}
+    ${field('currentValue', 'field.currentValue', f.currentValue || '', 'number', { suffix: '₪' })}
     <div class="form-grid-2">
       ${field('expectedReturn', 'field.expectedReturn', f.expectedReturn ?? 5, 'number', { suffix: '%' })}
       ${field('monthlyContribution', 'field.monthlyContrib', f.monthlyContribution || 0, 'number', { suffix: '₪' })}
@@ -185,7 +206,7 @@ const FORM_RENDERERS = {
   portfolio:   formPortfolio,
   pension:     f => formPensionLike(f, { emp: 6, empr: 6.5, isPension: true }),
   hashtalamut: f => formPensionLike(f, { emp: 2.5, empr: 7.5, isPension: false }),
-  gemel:       f => formSimple(f, { defaultReturn: 7, defaultFee: 0.6 }),
+  gemel:       f => formSimple(f, { defaultReturn: 7, defaultFee: 0.6, withTrack: true }),
   kesafi:      f => formSimple(f, { defaultReturn: 4.2, defaultFee: 0.25, nameField: 'fundName' }),
   checking:    formChecking,
   deposit:     formDeposit,
@@ -194,45 +215,104 @@ const FORM_RENDERERS = {
   custom:      formCustom,
 };
 
-// ─── Read views ─────────────────────────────────────────────────
-function renderPortfolioSummary(asset) {
+// ─── Portfolio read view ────────────────────────────────────────
+export function portfolioSlices(asset, mode) {
+  const holdings = asset.fields?.holdings || [];
+  const rows = holdingsBreakdown(asset);
+  if (mode === 'class') {
+    const o = portfolioOutlook(asset, 1);
+    const order = Object.keys(ASSET_CLASSES);
+    return o.byClass.map(c => ({ label: tr(ASSET_CLASSES[c.cls].he, ASSET_CLASSES[c.cls].en), value: c.value, color: c.cls === 'cash' ? '#8c8c8c' : sliceColor(order.indexOf(c.cls) % 7) }));
+  }
+  // Colors follow the holding (its position in the user's list), not its rank.
+  const colorOf = r => r.isCash ? '#8c8c8c' : sliceColor(holdings.findIndex(h => h.ticker === r.ticker));
+  return foldSlices(rows.map(r => ({ label: r.name, value: r.value, color: colorOf(r), sub: r.isCash ? '' : r.ticker })));
+}
+
+export function renderOutlook(asset, years) {
+  const o = portfolioOutlook(asset, years);
+  const risk = o.vol < 6 ? tr('נמוך', 'low') : o.vol < 13 ? tr('בינוני', 'medium') : o.vol < 20 ? tr('גבוה', 'high') : tr('גבוה מאוד', 'very high');
+  return `
+    <div class="outlook-grid">
+      <div>
+        <div class="kpi-label">${tr(`צפוי בעוד ${years} שנים`, `Expected in ${years} years`)}</div>
+        <div class="big-number accent">${formatCurrency(o.expected)}</div>
+        <div class="form-hint">${tr('טווח סביר', 'Likely range')}: ${formatCurrency(o.low)} – ${formatCurrency(o.high)}</div>
+      </div>
+      <div>
+        <div class="kpi-label">${tr('תשואה שנתית צפויה', 'Expected annual return')}</div>
+        <div class="big-number">${o.rate.toFixed(1)}%</div>
+        <div class="form-hint">${tr('אחרי דמי ניהול, לפני מס', 'after fees, before tax')}</div>
+      </div>
+      <div>
+        <div class="kpi-label">${tr('רמת סיכון', 'Risk level')}</div>
+        <div class="big-number">${risk}</div>
+        <div class="form-hint">${tr('תנודתיות שנתית', 'annual volatility')} ~${o.vol.toFixed(0)}%</div>
+      </div>
+    </div>`;
+}
+
+function renderPortfolioSummary(asset, mode = 'holding') {
   const f = asset.fields || {};
   const holdings = f.holdings || [];
   const rows = holdingsBreakdown(asset);
   const total = getAssetCurrentValue(asset);
   const tax = portfolioTax(asset);
-  const effRet = getPortfolioEffectiveReturn(asset);
   const updatedAt = holdings.map(h => h.priceUpdatedAt).filter(Boolean).sort().at(-1);
-
-  // Colors follow the holding (its position in the user's list), not its rank.
+  const slices = portfolioSlices(asset, mode);
   const colorOf = r => r.isCash ? '#8c8c8c' : sliceColor(holdings.findIndex(h => h.ticker === r.ticker));
-  const slices = foldSlices(rows.map(r => ({ label: r.name, value: r.value, color: colorOf(r), sub: r.isCash ? '' : r.ticker })));
 
-  const tableRows = rows.map(r => `
+  const tableRows = rows.map(r => {
+    const h = holdings.find(x => x.ticker === r.ticker);
+    const cls = r.isCash ? 'cash' : holdingClass(h || {});
+    const in10 = r.isCash ? r.value : holdingOutlook(h || {}, 10);
+    return `
     <tr>
       <td><span class="legend-swatch" style="background:${colorOf(r)}" aria-hidden="true"></span></td>
-      <th scope="row"><div class="cell-title">${esc(r.name)}</div>${r.isCash ? '' : `<div class="cell-sub ltr">${esc(r.ticker)}</div>`}</th>
-      <td class="num col-price">${r.price != null ? `${r.price.toLocaleString('en-US', { maximumFractionDigits: 2 })} <span class="cell-sub">${esc(r.currency)}</span>` : '—'}
+      <th scope="row"><div class="cell-title">${esc(r.name)}</div>
+        <div class="cell-sub">${r.isCash ? '' : `<span class="ltr">${esc(r.ticker)}</span> · `}${tr(ASSET_CLASSES[cls].he, ASSET_CLASSES[cls].en)}</div></th>
+      <td class="num col-qty">${h?.quantity ? h.quantity.toLocaleString('he-IL') : '—'}
         ${r.change != null ? `<div class="chg ltr ${r.change >= 0 ? 'up' : 'down'}">${r.change >= 0 ? '▲' : '▼'} ${Math.abs(r.change).toFixed(2)}%</div>` : ''}</td>
       <td class="num strong">${formatCurrency(r.value)}</td>
       <td class="num">${r.pct.toFixed(1)}%</td>
       <td class="num">${r.gain != null ? `<span class="ltr ${r.gain >= 0 ? 'pos' : 'neg'}">${r.gain >= 0 ? '+' : '−'}${formatCurrency(Math.abs(r.gain))}<div class="cell-sub">${r.gainPct >= 0 ? '+' : ''}${r.gainPct.toFixed(1)}%</div></span>` : '—'}</td>
-    </tr>`).join('');
+      <td class="num col-price">${formatCurrency(in10)}</td>
+    </tr>`;
+  }).join('');
 
   return `
     <section class="card">
       <div class="card-head">
         <div>
           <h2 class="card-title">${tr('הרכב התיק', 'Portfolio composition')}</h2>
-          <div class="card-sub">${holdings.length} ${tr('ניירות', 'holdings')} · ${tr('תשואה צפויה נטו', 'expected net return')} ${effRet.toFixed(2)}%</div>
+          <div class="card-sub">${holdings.length} ${tr('ניירות', 'holdings')} · ${updatedAt ? `${tr('מחירים עודכנו', 'prices updated')} ${relativeDate(updatedAt)}` : tr('שווי לפי הזנה ידנית', 'values as entered')}</div>
         </div>
         <div class="btn-row tight">
+          <div class="seg" role="group" aria-label="${tr('תצוגה', 'View')}">
+            <button type="button" class="seg-btn${mode === 'holding' ? ' active' : ''}" aria-pressed="${mode === 'holding'}" onclick="window.__setHoldingsMode('holding')">${tr('לפי נייר', 'By holding')}</button>
+            <button type="button" class="seg-btn${mode === 'class' ? ' active' : ''}" aria-pressed="${mode === 'class'}" onclick="window.__setHoldingsMode('class')">${tr('לפי סוג', 'By type')}</button>
+          </div>
           <button type="button" class="btn btn-ghost btn-sm" id="btn-refresh-prices" onclick="window.__refreshAssetPrices('${asset.id}')">↻ ${tr('עדכן מחירים', 'Refresh prices')}</button>
         </div>
       </div>
-      <div id="prices-status" class="status-line" role="status" aria-live="polite">${updatedAt ? `${tr('מחירים עודכנו', 'Prices updated')} ${relativeDate(updatedAt)} · ${new Date(updatedAt).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' })}` : tr('המחירים טרם עודכנו', 'Prices not updated yet')}</div>
-      ${donutBlock('chart-holdings', slices, { centerLabel: tr('שווי התיק', 'Portfolio value'), centerValue: formatCurrency(total), emptyText: tr('הוסף אחזקות בטופס למטה', 'Add holdings below') })}
+      <div id="prices-status" class="status-line" role="status" aria-live="polite"></div>
+      ${donutBlock('chart-holdings', slices, { centerLabel: tr('שווי התיק', 'Portfolio value'), centerValue: formatCurrency(total), emptyText: tr('הוסף אחזקות בעריכת הפרטים למטה', 'Add holdings in the edit form below') })}
     </section>
+
+    ${total ? `
+    <section class="card" id="outlook-card">
+      <div class="card-head">
+        <div>
+          <h2 class="card-title">🔭 ${tr('מה צפוי בהמשך', 'What lies ahead')} ${helpTip(tr('התחזית מניחה לכל סוג השקעה תשואה ותנודתיות ארוכות טווח (למשל מדד אמריקאי ~9% בשנה, תנודתיות ~16%), כולל ההפקדה החודשית ודמי הניהול. "טווח סביר" = 80% מהתרחישים במודל סטטיסטי (לוג-נורמלי). זו הערכה לתכנון — לא הבטחה.', 'Each type gets a long-run return and volatility (e.g. US index ~9%/yr, ~16% vol), incl. monthly deposits and fees. "Likely range" = 80% of modelled scenarios. A planning estimate, not a promise.'))}</h2>
+          <div class="card-sub">${tr('לפי מה שאתה מחזיק היום', 'Based on what you hold today')}</div>
+        </div>
+        <div class="seg" role="group" aria-label="${tr('אופק', 'Horizon')}">
+          ${[5, 10, 20].map(y => `<button type="button" class="seg-btn${y === 10 ? ' active' : ''}" aria-pressed="${y === 10}" onclick="window.__setOutlook(${y},this)">${y}${tr(' ש׳', 'Y')}</button>`).join('')}
+        </div>
+      </div>
+      <div id="outlook-result">${renderOutlook(asset, 10)}</div>
+      <div class="chart-wrap chart-lg"><canvas id="chart-outlook" role="img" aria-label="${tr('טווח תחזית', 'Forecast range')}"></canvas></div>
+    </section>` : ''}
 
     ${rows.length ? `
     <section class="card">
@@ -240,44 +320,55 @@ function renderPortfolioSummary(asset) {
       <div class="table-scroll">
         <table class="data-table">
           <thead><tr>
-            <th aria-label="${tr('צבע', 'Color')}"></th><th scope="col">${tr('נייר', 'Holding')}</th><th scope="col" class="num col-price">${tr('מחיר', 'Price')}</th>
-            <th scope="col" class="num">${tr('שווי', 'Value')}</th><th scope="col" class="num">${tr('משקל', 'Weight')}</th><th scope="col" class="num">${tr('רווח/הפסד', 'Gain/loss')}</th>
+            <th aria-label="${tr('צבע', 'Color')}"></th><th scope="col">${tr('נייר', 'Holding')}</th><th scope="col" class="num col-qty">${tr('כמות', 'Qty')}</th>
+            <th scope="col" class="num">${tr('שווי', 'Value')}</th><th scope="col" class="num">${tr('% מהתיק', '% of total')}</th><th scope="col" class="num">${tr('שינוי מעלות', 'Change from cost')}</th>
+            <th scope="col" class="num col-price">${tr('צפי ל-10 שנים', 'In 10 years')}</th>
           </tr></thead>
           <tbody>${tableRows}</tbody>
           <tfoot><tr>
-            <td></td><th scope="row">${tr('סה"כ', 'Total')}</th><td class="col-price"></td>
+            <td></td><th scope="row">${tr('סה"כ', 'Total')}</th><td class="col-qty"></td>
             <td class="num strong">${formatCurrency(total)}</td><td class="num">100%</td>
             <td class="num">${tax.covered ? `<span class="ltr ${tax.gain >= 0 ? 'pos' : 'neg'}">${tax.gain >= 0 ? '+' : '−'}${formatCurrency(Math.abs(tax.gain))}</span>` : '—'}</td>
+            <td class="col-price"></td>
           </tr></tfoot>
         </table>
       </div>
-      ${tax.covered ? `
+      ${tax.covered && tax.gain > 0 ? `
       <div class="tax-box">
-        <div>${tr('מס רווחי הון משוער (25%)', 'Estimated capital-gains tax (25%)')}: <strong>${formatCurrency(tax.tax)}</strong></div>
+        <div>${tr('מס רווחי הון משוער (25%)', 'Estimated capital-gains tax (25%)')}: <strong>${formatCurrency(tax.tax)}</strong> ${helpTip(tr('25% מהרווח הנומינלי אם תמכור היום. בפועל המס הוא על הרווח הריאלי (אחרי אינפלציה) ובקיזוז הפסדים — לכן זו הערכה עליונה. "צפי ל-10 שנים" לא כולל מס.', '25% of nominal gain if sold today; actual tax is on real gain with loss offsets — an upper estimate.'))}</div>
         <div>${tr('שווי נטו אחרי מס', 'Value after tax')}: <strong>${formatCurrency(total - tax.tax)}</strong></div>
-        ${tax.covered < tax.total ? `<div class="form-hint">${tr(`חושב על ${tax.covered} מתוך ${tax.total} ניירות שהוזנה להם עלות`, `Based on ${tax.covered} of ${tax.total} holdings with cost basis`)}</div>` : ''}
-      </div>` : `<p class="form-hint">${tr('הזן "עלות כוללת" לכל נייר כדי לראות רווח/הפסד ומס משוער.', 'Enter cost basis per holding to see gain/loss and estimated tax.')}</p>`}
+      </div>` : ''}
     </section>` : ''}`;
 }
 
-function renderGenericSummary(asset) {
+// ─── Other assets read view ─────────────────────────────────────
+function renderGenericSummary(asset, settings) {
   const f = asset.fields || {};
   const value = getAssetCurrentValue(asset);
   const ret = assetAnnualReturn(asset);
   const in20 = projectedTotal([asset], 240);
   const fees = (f.managementFee || f.depFee) ? feeImpact(asset, 240) : 0;
-  const monthly = ['pension', 'hashtalamut'].includes(asset.type)
-    ? (f.salary || 0) * ((f.employeeContrib || 0) + (f.employerContrib || 0)) / 100
-    : (f.monthlyContribution || 0);
+  const monthly = ['pension', 'hashtalamut'].includes(asset.type) ? salaryContribution(asset) : (f.monthlyContribution || 0);
   const hist = (asset.valueHistory || []);
+  const review = assetReview(asset, settings);
 
   return `
     <section class="kpi-grid">
       ${kpi(tr('שווי נוכחי', 'Current value'), formatCurrency(value), { sub: `${tr('עודכן', 'updated')} ${relativeDate(asset.updatedAt)}` })}
-      ${kpi(tr('תשואה צפויה', 'Expected return'), `${ret.toFixed(1)}%`, { sub: f.managementFee ? `${tr('דמי ניהול', 'fee')} ${f.managementFee}%` : '' })}
-      ${kpi(tr('הפקדה חודשית', 'Monthly deposit'), formatCurrency(monthly))}
+      ${kpi(tr('תשואה צפויה', 'Expected return'), `${ret.toFixed(1)}%`, { sub: f.managementFee ? `${tr('דמי ניהול', 'fee')} ${f.managementFee}%` : '', help: tr('הנחת התשואה השנתית לטווח ארוך, לפני דמי ניהול. אפשר לשנות בעריכת הפרטים.', 'Long-run annual return assumption before fees.') })}
+      ${kpi(tr('הפקדה חודשית', 'Monthly deposit'), formatCurrency(monthly), { help: ['pension', 'hashtalamut'].includes(asset.type) ? tr('שכר × (עובד + מעסיק' + (asset.type === 'pension' ? ' + פיצויים' : '') + ')', 'salary × (employee + employer' + (asset.type === 'pension' ? ' + severance' : '') + ')') : '' })}
       ${kpi(tr('בעוד 20 שנה', 'In 20 years'), formatCurrency(in20), { sub: fees ? `${tr('דמי ניהול יעלו', 'fees cost')} ${formatCurrency(fees)}` : '' })}
     </section>
+    ${review.length ? `
+    <section class="card">
+      <div class="card-head">
+        <div>
+          <h2 class="card-title">🩺 ${tr('חוות דעת', 'Review')}</h2>
+          <div class="card-sub">${tr('בדיקה אוטומטית לפי הנתונים שהזנת — העבר עכבר על ? להסבר', 'Automatic check of your data — hover ? for details')}</div>
+        </div>
+      </div>
+      ${reviewList(review)}
+    </section>` : ''}
     ${hist.length >= 2 ? `
     <section class="card">
       <div class="card-head"><h2 class="card-title">${tr('היסטוריית שווי', 'Value history')}</h2></div>
@@ -286,9 +377,9 @@ function renderGenericSummary(asset) {
 }
 
 // ─── Main export ────────────────────────────────────────────────
-export function renderProduct(id, type) {
+export function renderProduct(id, type, { settings = {}, holdingsMode = 'holding' } = {}) {
   const isNew = !id;
-  const asset = isNew ? { type, name: '', icon: '', color: '', fields: {} } : getAsset(id);
+  const asset = isNew ? { type, name: defaultAssetName(t('type.' + type), listAssets().filter(a => a.type === type).map(a => a.name)), icon: '', color: '', fields: {} } : getAsset(id);
   if (!asset) return `<div class="page">${pageHeader(tr('נכס לא נמצא', 'Asset not found'), { back: '#dashboard' })}</div>`;
 
   const formBody = (FORM_RENDERERS[asset.type] || formCustom)(asset.fields || {});
@@ -299,7 +390,7 @@ export function renderProduct(id, type) {
   const form = `
     <form id="asset-form" class="card form-card" onsubmit="window.__saveAsset(event, '${isNew ? 'new' : asset.id}', '${asset.type}')" novalidate>
       <div class="form-grid-name">
-        ${field('name', 'field.name', asset.name || '', 'text', { extra: `required placeholder="${tr('למשל: פנסיה הראל', 'e.g. Harel pension')}"` })}
+        ${field('name', 'field.name', asset.name || '', 'text', { hint: isNew ? tr('נקבע אוטומטית — אפשר לשנות', 'Set automatically — you can change it') : '' })}
         ${field('icon', 'field.icon', asset.icon || '', 'text', { extra: 'maxlength="4"' })}
       </div>
       ${formBody}
@@ -315,19 +406,22 @@ export function renderProduct(id, type) {
       ${pageHeader(title, { back: '#dashboard', sub: isNew ? '' : t('type.' + asset.type), actions })}
 
       ${isNew ? form : `
-        ${asset.type === 'portfolio' ? renderPortfolioSummary(asset) : renderGenericSummary(asset)}
+        ${asset.type === 'portfolio' ? renderPortfolioSummary(asset, holdingsMode) : renderGenericSummary(asset, settings)}
 
+        ${asset.type !== 'portfolio' ? `
         <section class="card">
           <div class="card-head">
             <h2 class="card-title">${tr('תחזית', 'Forecast')}</h2>
             ${horizonControls('window.__setProductHorizon', 240)}
           </div>
           <div class="chart-wrap chart-lg"><canvas id="chart-product" role="img" aria-label="${tr('תחזית', 'Forecast')}"></canvas></div>
-        </section>
+        </section>` : ''}
 
         <details class="edit-details" ${asset.type === 'portfolio' && !(asset.fields?.holdings || []).length ? 'open' : ''}>
-          <summary class="edit-summary">✏️ ${tr('עריכת פרטים', 'Edit details')}</summary>
+          <summary class="edit-summary">✏️ ${asset.type === 'portfolio' ? tr('עריכת אחזקות ופרטים', 'Edit holdings & details') : tr('עריכת פרטים', 'Edit details')}</summary>
           ${form}
         </details>`}
     </div>`;
 }
+
+export { typeColor };

@@ -1,58 +1,61 @@
 /**
- * Market data — Yahoo Finance chart API through public CORS proxies.
+ * Market data — v3 strategy
  *
- * Upgrades over v1:
- *  - several proxies, tried in order, with a timeout; the last one that worked is tried first next time
- *  - currency aware: TASE prices are quoted in agorot (ILA) and are divided by 100;
- *    foreign prices are converted to ₪ with live FX rates (e.g. USDILS=X)
- *  - returns name, currency, previous close (daily change) and a timestamp, for caching
+ * 1. Price feed: data/prices.json, built server-side by GitHub Actions every few hours and
+ *    served from the app's own origin (no CORS proxies, works offline from cache).
+ * 2. Crypto: live from CoinGecko (keyless, CORS-enabled), priced directly in ₪.
+ * 3. FX fallback: Frankfurter (ECB rates, keyless, CORS-enabled) if the feed has no rate.
+ * 4. Anything else (e.g. Israeli mutual funds by security number): the user enters the value.
+ *
+ * Symbol search uses the bundled catalog data/securities.json (instant, offline).
  */
 
-const YAHOO_HOSTS = ['https://query1.finance.yahoo.com', 'https://query2.finance.yahoo.com'];
+const FEED_URL = './data/prices.json';
+const CATALOG_URL = './data/securities.json';
+const COINGECKO = 'https://api.coingecko.com/api/v3/simple/price';
+const FRANKFURTER = 'https://api.frankfurter.app/latest';
+const TIMEOUT_MS = 8000;
 
-const PROXIES = [
-  { name: 'corsproxy',  build: u => `https://corsproxy.io/?url=${encodeURIComponent(u)}` },
-  { name: 'allorigins', build: u => `https://api.allorigins.win/raw?url=${encodeURIComponent(u)}` },
-  { name: 'codetabs',   build: u => `https://api.codetabs.com/v1/proxy/?quest=${encodeURIComponent(u)}` },
-];
+let _feed = null, _feedAt = 0;
+let _catalog = null;
 
-const TIMEOUT_MS = 9000;
-const CACHE_TTL_MS = 15 * 60 * 1000; // reuse a quote for 15 minutes
-let preferredProxy = 0;
+/* ─── Pure helpers (unit-tested) ─────────────────────────────── */
 
-/** Convert a raw ticker/fund code to Yahoo Finance format. */
+/** Normalize what the user typed to a lookup symbol. Numeric IDs stay numeric (TASE security number). */
+function normalizeSymbol(raw) {
+  if (raw == null) return raw;
+  return String(raw).trim().toUpperCase().replace(/\s+/g, '');
+}
+
+/** Kept for compatibility: numeric codes get the TASE suffix used by Yahoo. */
 function tickerForYahoo(ticker) {
   if (!ticker) return ticker;
-  const t = String(ticker).trim().toUpperCase();
-  if (t.includes('.') || t.includes('=')) return t;   // already has suffix (e.g. TEVA.TA, USDILS=X)
-  if (/^\d{6,}$/.test(t)) return t + '.TA';           // Israeli security numeric code
+  const t = normalizeSymbol(ticker);
+  if (t.includes('.') || t.includes('=')) return t;
+  if (/^\d{6,}$/.test(t)) return t + '.TA';
   return t;
 }
 
-/** Extract price from a parsed Yahoo Finance chart API response object. */
-function parseYahooResponse(json) {
-  return parseYahooQuote(json)?.price ?? null;
-}
+function isSecurityNumber(raw) { return /^\d{5,9}$/.test(normalizeSymbol(raw || '')); }
 
-/** Full quote from a chart response: { price, currency, previousClose, name, exchange, time } or null. */
+/** Extract price from a parsed Yahoo chart response object. */
+function parseYahooResponse(json) { return parseYahooQuote(json)?.price ?? null; }
+
 function parseYahooQuote(json) {
   const meta = json?.chart?.result?.[0]?.meta;
   if (!meta || typeof meta.regularMarketPrice !== 'number') return null;
   const prev = meta.chartPreviousClose ?? meta.previousClose ?? null;
   return {
-    price:         meta.regularMarketPrice,
-    currency:      meta.currency || 'USD',
+    price: meta.regularMarketPrice,
+    currency: meta.currency || 'USD',
     previousClose: typeof prev === 'number' ? prev : null,
-    name:          meta.longName || meta.shortName || meta.symbol || null,
-    exchange:      meta.exchangeName || null,
-    time:          meta.regularMarketTime ? meta.regularMarketTime * 1000 : Date.now(),
+    name: meta.longName || meta.shortName || meta.symbol || null,
+    exchange: meta.exchangeName || null,
+    time: meta.regularMarketTime ? meta.regularMarketTime * 1000 : Date.now(),
   };
 }
 
-/**
- * Convert a price to ₪.
- * ILA/ILa = agorot (TASE). fx maps currency -> ₪ per unit. Returns null if no rate is known.
- */
+/** Convert a price to ₪. ILA = agorot (TASE). fx: currency -> ₪ per unit. Null if no rate. */
 function toILS(price, currency, fx = {}) {
   if (price == null) return null;
   const cur = currency || 'ILS';
@@ -67,118 +70,129 @@ function dayChangePct(q) {
   return (q.price - q.previousClose) / q.previousClose * 100;
 }
 
-async function fetchWithTimeout(url) {
+/**
+ * Search the catalog. Matches symbol prefix first, then name (English or Hebrew) containing the query.
+ * Returns up to `limit` items.
+ */
+function searchCatalog(items, query, limit = 8) {
+  const q = String(query || '').trim().toLowerCase();
+  if (!q) return [];
+  const scored = [];
+  for (const it of items) {
+    const s = it.s.toLowerCase(), base = s.split(/[.-]/)[0];
+    const n = (it.n || '').toLowerCase(), he = (it.he || '');
+    let score = -1;
+    if (s === q || base === q) score = 0;
+    else if (s.startsWith(q)) score = 1;
+    else if (n.startsWith(q) || he.startsWith(q)) score = 2;
+    else if (n.includes(q) || he.includes(q)) score = 3;
+    if (score >= 0) scored.push([score, s.length, it]);
+  }
+  return scored.sort((a, b) => a[0] - b[0] || a[1] - b[1]).slice(0, limit).map(x => x[2]);
+}
+
+/** Look up a quote in the feed and return it priced in ₪, or null. */
+function quoteFromFeed(feed, symbol) {
+  const q = feed?.quotes?.[normalizeSymbol(symbol)];
+  if (!q) return null;
+  const priceILS = toILS(q.price, q.currency, feed.fx || {});
+  if (priceILS == null) return null;
+  return { ...q, priceILS, change: dayChangePct(q), source: 'feed' };
+}
+
+/* ─── Network ────────────────────────────────────────────────── */
+
+async function fetchJson(url) {
   const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
   const timer = ctrl ? setTimeout(() => ctrl.abort(), TIMEOUT_MS) : null;
   try {
-    const res = await fetch(url, ctrl ? { signal: ctrl.signal } : undefined);
+    const res = await fetch(url, ctrl ? { signal: ctrl.signal, cache: 'no-cache' } : undefined);
     if (!res.ok) throw new Error('HTTP ' + res.status);
-    const text = await res.text();
-    const json = JSON.parse(text);
-    // allorigins /get wraps content — handle both shapes
-    return typeof json?.contents === 'string' ? JSON.parse(json.contents) : json;
-  } finally {
-    if (timer) clearTimeout(timer);
-  }
+    return await res.json();
+  } finally { if (timer) clearTimeout(timer); }
 }
 
-/** Fetch a Yahoo URL path through the proxy chain. Returns parsed JSON or throws. */
-async function fetchYahoo(path) {
-  let lastErr;
-  for (let i = 0; i < PROXIES.length; i++) {
-    const pi = (preferredProxy + i) % PROXIES.length;
-    for (const host of YAHOO_HOSTS) {
-      try {
-        const json = await fetchWithTimeout(PROXIES[pi].build(host + path));
-        preferredProxy = pi;
-        return json;
-      } catch (e) { lastErr = e; }
-    }
-  }
-  throw lastErr || new Error('all proxies failed');
+async function loadCatalog() {
+  if (_catalog) return _catalog;
+  try { _catalog = (await fetchJson(CATALOG_URL)).items || []; } catch { _catalog = []; }
+  return _catalog;
 }
 
-/** Fetch a full quote for one ticker, using the cache when fresh. Returns quote or null. */
-async function fetchQuote(rawTicker, cache = {}) {
-  const ticker = tickerForYahoo(rawTicker);
-  if (!ticker) return null;
-  const hit = cache[ticker];
-  if (hit && Date.now() - hit.fetchedAt < CACHE_TTL_MS) return hit;
+/** Price feed, refetched at most every 10 minutes. Returns null if unavailable. */
+async function loadFeed(force = false) {
+  if (_feed && !force && Date.now() - _feedAt < 10 * 60 * 1000) return _feed;
+  try { _feed = await fetchJson(FEED_URL + '?t=' + Math.floor(Date.now() / 600000)); _feedAt = Date.now(); }
+  catch { /* keep the previous feed, if any */ }
+  return _feed;
+}
+
+async function fetchCryptoILS(ids) {
+  if (!ids.length) return {};
   try {
-    const json = await fetchYahoo(`/v8/finance/chart/${encodeURIComponent(ticker)}?interval=1d&range=5d`);
-    const q = parseYahooQuote(json);
-    if (!q) return null;
-    const quote = { ...q, ticker, fetchedAt: Date.now() };
-    cache[ticker] = quote;
-    return quote;
-  } catch {
-    return null;
-  }
+    const j = await fetchJson(`${COINGECKO}?ids=${ids.join(',')}&vs_currencies=ils&include_24hr_change=true`);
+    const out = {};
+    for (const id of ids) if (j[id]?.ils) out[id] = { priceILS: j[id].ils, change: j[id].ils_24h_change ?? null };
+    return out;
+  } catch { return {}; }
 }
 
-/** Backward compatible: price only. */
-async function fetchPrice(rawTicker) {
-  return (await fetchQuote(rawTicker))?.price ?? null;
-}
-
-/** ₪ per unit for each currency, e.g. { USD: 3.62 }. Missing rates are omitted. */
-async function fetchFxRates(currencies, cache = {}) {
-  const need = [...new Set(currencies)].filter(c => c && !['ILS', 'ILA', 'ILa'].includes(c))
-    .map(c => (c === 'GBp' || c === 'GBX') ? 'GBP' : c);
+async function fetchFxFallback(curs) {
+  const need = curs.filter(c => ['USD', 'EUR', 'GBP'].includes(c));
   const fx = {};
-  await Promise.all([...new Set(need)].map(async cur => {
-    const q = await fetchQuote(`${cur}ILS=X`, cache);
-    if (q?.price) fx[cur] = q.price;
+  await Promise.all(need.map(async c => {
+    try { const j = await fetchJson(`${FRANKFURTER}?from=${c}&to=ILS`); if (j?.rates?.ILS) fx[c] = j.rates.ILS; } catch {}
   }));
   return fx;
 }
 
-/** Run async tasks with a concurrency limit. */
-async function pool(items, limit, fn) {
-  const out = new Array(items.length);
-  let i = 0;
-  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
-    while (i < items.length) { const idx = i++; out[idx] = await fn(items[idx], idx); }
-  });
-  await Promise.all(workers);
-  return out;
-}
-
 /**
- * Refresh every holding of a portfolio asset.
- * Holdings with a quantity get totalValue = quantity × price in ₪.
- * Returns { holdings, updated, failed: [tickers], fx }.
+ * Refresh every holding of a portfolio.
+ * Holdings with a quantity get totalValue = quantity × price in ₪; holdings without a known
+ * price keep the value the user entered (manual).
+ * Returns { holdings, updated, manual: [names], feedTime }.
  */
-async function refreshPortfolioHoldings(asset, cache = {}) {
+async function refreshPortfolioHoldings(asset) {
   const holdings = (asset.fields?.holdings || []).map(h => ({ ...h }));
-  const quotes = await pool(holdings, 4, h => fetchQuote(h.ticker, cache));
-  const fx = await fetchFxRates(quotes.filter(Boolean).map(q => q.currency), cache);
+  const [feed, catalog] = await Promise.all([loadFeed(true), loadCatalog()]);
+  if (feed && Object.keys(feed.fx || {}).length < 3) feed.fx = { ...(await fetchFxFallback(['USD', 'EUR', 'GBP'])), ...(feed.fx || {}) };
+
+  const cgIds = holdings.map(h => h.cg || catalog.find(c => c.s === normalizeSymbol(h.ticker))?.cg).filter(Boolean);
+  const crypto = await fetchCryptoILS([...new Set(cgIds)]);
+
   let updated = 0;
-  const failed = [];
-  holdings.forEach((h, i) => {
-    const q = quotes[i];
-    if (!q) { if (h.ticker) failed.push(h.ticker); return; }
-    const priceILS = toILS(q.price, q.currency, fx);
-    if (priceILS == null) { failed.push(h.ticker); return; }
+  const manual = [];
+  holdings.forEach(h => {
+    const cg = h.cg || catalog.find(c => c.s === normalizeSymbol(h.ticker))?.cg;
+    let q = cg && crypto[cg] ? { priceILS: crypto[cg].priceILS, price: crypto[cg].priceILS, currency: 'ILS', change: crypto[cg].change, time: Date.now(), source: 'coingecko' } : null;
+    if (!q && h.ticker) q = quoteFromFeed(feed, h.ticker);
+    if (!q) { manual.push(h.name || h.ticker); h.priceSource = 'manual'; return; }
     h.price = q.price;
     h.currency = q.currency;
-    h.priceILS = priceILS;
-    h.dayChangePct = dayChangePct(q);
-    h.priceUpdatedAt = new Date(q.fetchedAt).toISOString();
+    h.priceILS = q.priceILS;
+    h.dayChangePct = q.change;
+    h.priceUpdatedAt = new Date(q.time || Date.now()).toISOString();
+    h.priceSource = q.source;
     if (!h.name && q.name) h.name = q.name;
-    if (h.quantity > 0) h.totalValue = Math.round(h.quantity * priceILS);
+    if (h.quantity > 0) h.totalValue = Math.round(h.quantity * q.priceILS);
     updated++;
   });
-  return { holdings, updated, failed, fx };
+  return { holdings, updated, manual, feedTime: feed?.updatedAt || null };
 }
 
-/** Backward compatible: Map<ticker, price|null>. */
-async function fetchPortfolioPrices(asset) {
-  const holdings = asset.fields?.holdings || [];
-  const results = await Promise.all(holdings.map(async h => [h.ticker, await fetchPrice(h.ticker)]));
-  return new Map(results);
+/** Price info for a single symbol (used by the autocomplete preview). */
+async function lookupSymbol(symbol) {
+  const [feed, catalog] = await Promise.all([loadFeed(), loadCatalog()]);
+  const s = normalizeSymbol(symbol);
+  const item = catalog.find(c => c.s === s) || null;
+  if (item?.cg) {
+    const c = await fetchCryptoILS([item.cg]);
+    if (c[item.cg]) return { item, quote: { priceILS: c[item.cg].priceILS, price: c[item.cg].priceILS, currency: 'ILS' } };
+  }
+  return { item, quote: quoteFromFeed(feed, s) };
 }
 
-const _exports = { tickerForYahoo, parseYahooResponse, parseYahooQuote, toILS, dayChangePct, fetchQuote, fetchPrice, fetchFxRates, refreshPortfolioHoldings, fetchPortfolioPrices, PROXIES };
+const _exports = { normalizeSymbol, tickerForYahoo, isSecurityNumber, parseYahooResponse, parseYahooQuote, toILS, dayChangePct, searchCatalog, quoteFromFeed,
+  loadCatalog, loadFeed, refreshPortfolioHoldings, lookupSymbol };
 if (typeof module !== 'undefined') module.exports = _exports;
-export { tickerForYahoo, parseYahooResponse, parseYahooQuote, toILS, dayChangePct, fetchQuote, fetchPrice, fetchFxRates, refreshPortfolioHoldings, fetchPortfolioPrices, PROXIES };
+export { normalizeSymbol, tickerForYahoo, isSecurityNumber, parseYahooResponse, parseYahooQuote, toILS, dayChangePct, searchCatalog, quoteFromFeed,
+  loadCatalog, loadFeed, refreshPortfolioHoldings, lookupSymbol };

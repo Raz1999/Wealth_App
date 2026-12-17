@@ -2,7 +2,7 @@ import { t, tr } from '../js/i18n.js';
 import { totalMonthlyContribution, projectedTotal, getAssetCurrentValue, avgAnnualReturn, assetAnnualReturn } from '../js/calculations.js';
 import { totalLiabilities, liabilitySummary } from '../js/liabilities.js';
 import { formatCurrency, escapeHtml } from '../js/utils.js';
-import { donutBlock, kpi, insightCard, typeColor, horizonControls, relativeDate, foldSlices } from './ui.js';
+import { donutBlock, kpi, insightCard, typeColor, horizonControls, relativeDate, foldSlices, helpTip } from './ui.js';
 
 export function buildAllocationSlices(assets, mode = 'type') {
   if (mode === 'asset') {
@@ -123,16 +123,16 @@ export function renderDashboard({ assets, liabilities, settings, history, insigh
           </div>
         </div>
         ${totalA > 0 && totalL > 0 ? `<div class="hero-bar" aria-hidden="true"><span style="width:${Math.min(100, totalL / totalA * 100)}%"></span></div>
-        <div class="hero-bar-cap">${tr('יחס חוב לנכסים', 'Debt-to-assets')}: ${(totalL / totalA * 100).toFixed(0)}%</div>` : ''}
+        <div class="hero-bar-cap">${tr('יחס חוב לנכסים', 'Debt-to-assets')}: ${(totalL / totalA * 100).toFixed(0)}% ${helpTip(tr('סך ההתחייבויות ÷ סך הנכסים. משכנתא על דירה מגדילה את היחס באופן טבעי; חובות צרכניים (אשראי, מינוס) כדאי לסגור ראשונים.', 'Total liabilities ÷ total assets. A mortgage raises it naturally; clear consumer debt first.'))}</div>` : ''}
       </section>
 
       <section class="kpi-grid" aria-label="${tr('מדדים', 'Key metrics')}">
-        ${kpi(t('dashboard.monthlyPmt'), formatCurrency(monthly), { icon: '➕' })}
-        ${kpi(t('dashboard.avgReturn'), `${avgRet.toFixed(1)}%`, { icon: '📈', sub: tr('לפני אינפלציה', 'nominal') })}
+        ${kpi(t('dashboard.monthlyPmt'), formatCurrency(monthly), { icon: '➕', help: tr('סך ההפקדות החודשיות לכל הנכסים: הפקדות לתיק ולקופות + הפרשות מהשכר לפנסיה ולהשתלמות (עובד + מעסיק + פיצויים).', 'All monthly deposits: portfolio/fund deposits + salary contributions to pension and study fund (employee + employer + severance).') })}
+        ${kpi(t('dashboard.avgReturn'), `${avgRet.toFixed(1)}%`, { icon: '📈', sub: tr('לפני אינפלציה', 'nominal'), help: tr('ממוצע משוקלל של התשואה השנתית הצפויה של כל הנכסים, לפי גודל כל נכס, אחרי דמי ניהול. זו הנחת תכנון ארוכת טווח — לא תשואה שהושגה.', 'Value-weighted average expected annual return of all assets, after fees. A long-run planning assumption, not past performance.') })}
         ${kpi(tr('כרית ביטחון', 'Emergency fund'), emergencyMonths != null ? `${emergencyMonths.toFixed(1)} ${tr('חודשים', 'mo')}` : '—',
-          { icon: '🛟', tone: emergencyMonths == null ? '' : emergencyMonths < 3 ? 'critical' : emergencyMonths <= 12 ? 'good' : '', sub: emergencyMonths == null ? tr('הזן הוצאות בפרופיל', 'add expenses in profile') : tr('יעד: 3–6', 'target: 3–6') })}
+          { icon: '🛟', tone: emergencyMonths == null ? '' : emergencyMonths < 3 ? 'critical' : emergencyMonths <= 12 ? 'good' : '', sub: emergencyMonths == null ? tr('הזן הוצאות בפרופיל', 'add expenses in profile') : tr('יעד: 3–6', 'target: 3–6'), help: tr('כמה חודשים תוכל לחיות מכסף נזיל (עו״ש + קרן כספית) בלי הכנסה: יתרה נזילה ÷ הוצאה חודשית. מומלץ 3–6 חודשים.', 'How many months liquid cash (checking + money-market) covers your spending. 3–6 is recommended.') })}
         ${kpi(tr('שיעור חיסכון', 'Savings rate'), savingsRate != null ? `${savingsRate.toFixed(0)}%` : '—',
-          { icon: '💰', tone: savingsRate == null ? '' : savingsRate < 10 ? 'critical' : savingsRate >= 20 ? 'good' : '', sub: savingsRate == null ? tr('הזן הכנסה בפרופיל', 'add income in profile') : tr('יעד: 20%+', 'target: 20%+') })}
+          { icon: '💰', tone: savingsRate == null ? '' : savingsRate < 10 ? 'critical' : savingsRate >= 20 ? 'good' : '', sub: savingsRate == null ? tr('הזן הכנסה בפרופיל', 'add income in profile') : tr('יעד: 20%+', 'target: 20%+'), help: tr('(הכנסה נטו − הוצאות) ÷ הכנסה נטו. מעל 20% נחשב טוב; ככל שגבוה יותר — עצמאות כלכלית מגיעה מוקדם יותר.', '(net income − spending) ÷ net income. 20%+ is good; higher means earlier financial independence.') })}
       </section>
 
       ${topInsights.length ? `

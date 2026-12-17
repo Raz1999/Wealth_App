@@ -3,6 +3,9 @@ name: Deploy to GitHub Pages
 on:
   push:
     branches: [main]
+  schedule:
+    # Refresh the price feed every 3 hours on trading days (Sun–Fri covers TASE and US)
+    - cron: '23 */3 * * 0-5'
   workflow_dispatch:
 
 permissions:
@@ -16,6 +19,7 @@ concurrency:
 
 jobs:
   test:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -28,17 +32,27 @@ jobs:
 
   deploy:
     needs: test
+    if: always() && (needs.test.result == 'success' || needs.test.result == 'skipped')
     runs-on: ubuntu-latest
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - id: pages
+        uses: actions/configure-pages@v5
       - name: Assemble static site
         run: |
           mkdir _site
-          cp -r index.html sw.js manifest.webmanifest .nojekyll css js templates vendor icons _site/
-      - uses: actions/configure-pages@v5
+          cp -r index.html sw.js manifest.webmanifest .nojekyll css js templates vendor icons fonts data _site/
+      - name: Build price feed
+        run: |
+          # start from the currently published feed so symbols that fail this run keep their last price
+          curl -sf "${{ steps.pages.outputs.base_url }}/data/prices.json" -o _site/data/prices.json || true
+          node tools/fetch-prices.mjs _site/data/prices.json
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site

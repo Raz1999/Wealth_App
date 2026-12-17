@@ -91,5 +91,16 @@ function valueFieldFor(type) {
   return 'currentValue';
 }
 
-if (typeof module !== 'undefined') module.exports = { listAssets, getAsset, createAsset, updateAsset, deleteAsset, valueFieldFor, DEFAULT_ICONS, ASSET_COLORS };
-export { listAssets, getAsset, createAsset, updateAsset, deleteAsset, valueFieldFor, DEFAULT_ICONS, ASSET_COLORS };
+/**
+ * Default name for a new item: the type label, numbered from the second one on
+ * ("קרן פנסיה", "קרן פנסיה 2", ...). `sameTypeNames` = names of existing items of that type.
+ */
+function defaultAssetName(label, sameTypeNames = []) {
+  if (!sameTypeNames.length) return label;
+  let k = sameTypeNames.length + 1;
+  while (sameTypeNames.includes(`${label} ${k}`)) k++;
+  return `${label} ${k}`;
+}
+
+if (typeof module !== 'undefined') module.exports = { defaultAssetName, listAssets, getAsset, createAsset, updateAsset, deleteAsset, valueFieldFor, DEFAULT_ICONS, ASSET_COLORS };
+export { defaultAssetName, listAssets, getAsset, createAsset, updateAsset, deleteAsset, valueFieldFor, DEFAULT_ICONS, ASSET_COLORS };

@@ -58,7 +58,13 @@ test('totalMonthlyContribution: sums PMT across asset types', () => {
     { type: 'pension',     fields: { salary: 10000, employeeContrib: 7, employerContrib: 7.5 } },
   ];
   const total = totalMonthlyContribution(assets);
-  expect(total).toBeCloseTo(1000 + 500 + 10000 * (7 + 7.5) / 100, 2);
+  // pension also includes severance (פיצויים), default 6%
+  expect(total).toBeCloseTo(1000 + 500 + 10000 * (7 + 7.5 + 6) / 100, 2);
+});
+
+test('totalMonthlyContribution: explicit severance rate is used', () => {
+  const assets = [{ type: 'pension', fields: { salary: 10000, employeeContrib: 6, employerContrib: 6.5, severanceContrib: 8.33 } }];
+  expect(totalMonthlyContribution(assets)).toBeCloseTo(10000 * 20.83 / 100, 2);
 });
 
 describe('computeRequiredMonthly', () => {

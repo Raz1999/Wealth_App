@@ -177,7 +177,8 @@ export function generateInsights({ assets = [], liabilities = [], settings = {},
     const rows = holdingsBreakdown(a).filter(r => !r.isCash);
     const top = rows[0];
     const topHolding = (a.fields?.holdings || []).find(h => h.ticker === top?.ticker);
-    const isBroadIndex = ['market', 'msci', 'ta125'].includes(topHolding?.projectionMode);
+    const isBroadIndex = ['market', 'msci', 'ta125'].includes(topHolding?.projectionMode)
+      || ['us_index', 'global_index', 'il_index', 'em_index'].includes(topHolding?.assetClass);
     if (rows.length >= 2 && top && top.pct > 30 && !isBroadIndex && getAssetCurrentValue(a) > 10000) {
       add({ id: `conc-${a.id}`, severity: 'medium', icon: '⚖️',
         title: tr(`ריכוזיות: ${top.name} = ${top.pct.toFixed(0)}% מהתיק`, `Concentration: ${top.name} = ${top.pct.toFixed(0)}%`),
@@ -250,10 +251,39 @@ export function generateInsights({ assets = [], liabilities = [], settings = {},
       body: tr('התחזית מניחה שלא תפקיד יותר. הוסף את ההפקדות החודשיות בכל נכס לתחזית מדויקת.', 'Forecasts assume no new deposits. Add monthly contributions per asset.') });
   }
 
+  out.forEach(i => { if (!i.why) i.why = explainInsight(i.id); });
   const dismissed = new Set(settings.dismissedInsights || []);
   return out
     .filter(i => !dismissed.has(i.id))
     .sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity]);
+}
+
+/** Why each recommendation exists — the rule, the numbers behind it, and the assumptions. */
+function explainInsight(id) {
+  const key = id.replace(/-[a-z0-9]{6,}$/i, '').replace(/^(fee|pension-min|hish-liquid|conc|mature)-.*/, '$1');
+  const W = {
+    'start':          tr('כדי לחשב שווי נקי, תחזית והמלצות צריך לפחות נכס אחד.', 'At least one asset is needed for net worth, forecasts and advice.'),
+    'profile':        tr('הכנסה והוצאות הן הבסיס לכרית ביטחון (כמה חודשי הוצאות יש לך בנזיל), לשיעור החיסכון ולחישוב עצמאות כלכלית. הנתונים נשמרים רק במכשיר.', 'Income and expenses drive emergency-fund, savings-rate and FI math. Stored on this device only.'),
+    'debt-high':      tr('כל שקל שמחזיר חוב בריבית X% "מרוויח" X% בוודאות — יותר ממה שרוב ההשקעות מניבות בממוצע (6%–8%) ובלי סיכון. סף ההתראה: ריבית 7% ומעלה. שיטת "מפולת" (קודם הריבית הגבוהה) היא הזולה ביותר מתמטית.', 'Repaying X% debt is a guaranteed X% return — more than most investments, risk-free. Threshold: 7%+. Highest-rate-first is mathematically cheapest.'),
+    'emergency-low':  tr('כרית ביטחון = עו"ש + קרן כספית, חלקי ההוצאה החודשית. ההמלצה המקובלת היא 3–6 חודשים, כדי שאירוע לא צפוי (פיטורים, תיקון) לא יאלץ אותך למכור השקעות בהפסד או לקחת הלוואה יקרה.', 'Emergency fund = checking + money-market ÷ monthly spending. 3–6 months avoids forced selling or expensive loans.'),
+    'emergency-ok':   tr('כרית ביטחון = עו"ש + קרן כספית, חלקי ההוצאה החודשית. 3–12 חודשים נחשב טווח טוב.', '3–12 months is a healthy range.'),
+    'idle-cash':      tr('בעו"ש הריבית כמעט אפסית, ובאינפלציה של ~3% הכסף מאבד ערך. קרן כספית משקיעה בפיקדונות ואג"ח קצרות, נזילה תוך יום עסקים ומניבה בערך את ריבית בנק ישראל פחות דמי ניהול. משאירים בעו"ש כחודשיים של הוצאות.', 'Checking pays ~0% while inflation erodes it. A money-market fund is next-day liquid and earns about the policy rate minus fees. Keep ~2 months of spending in checking.'),
+    'savings-low':    tr('שיעור חיסכון = (הכנסה − הוצאות) ÷ הכנסה. מתחת ל-10% קשה לבנות ביטחון כלכלי; 15%–20% ומעלה הוא יעד מקובל.', 'Savings rate = (income − spending) ÷ income. Below 10% is fragile; 15–20%+ is a common target.'),
+    'savings-good':   tr('שיעור החיסכון הוא המשתנה שהכי משפיע על קצב בניית ההון — יותר מבחירת ההשקעה.', 'Your savings rate matters more than investment choice.'),
+    'unallocated':    tr('העודף החודשי (הכנסה − הוצאות) גדול מסך ההפקדות החודשיות הקבועות שהגדרת לנכסים. כסף שלא מוקצה מראש נוטה "להתפזר". הוראת קבע הופכת את זה לאוטומטי.', 'Your monthly surplus exceeds your standing contributions; unassigned money tends to get spent. Automate it.'),
+    'fee':            tr('החישוב: התחזית עם דמי הניהול שלך, לעומת התחזית עם דמי ניהול ברמה מקובלת היום (פנסיה 0.25%/1.5%, גמל והשתלמות 0.6%, תיק 0.5%, כספית 0.35%) — עד הפרישה או 20 שנה. ההפרש מצטבר בריבית דריבית.', 'Forecast with your fees vs. typical fees today, to retirement or 20 years. The gap compounds.'),
+    'pension-min':    tr('צו ההרחבה לפנסיה חובה: עובד 6%, מעסיק 6.5% תגמולים + 6% פיצויים (18.5% סה"כ).', 'Mandatory pension: 6% employee, 6.5% employer + 6% severance.'),
+    'no-hishtalmut':  tr('קרן השתלמות אינה חובה, אבל מעסיקים רבים מציעים אותה: עד 7.5% מהמעסיק ו-2.5% מהעובד, והרווחים פטורים ממס רווחי הון עד תקרה.', 'Not mandatory, but common: up to 7.5% employer + 2.5% employee, with tax-free gains up to a cap.'),
+    'hish-liquid':    tr('אחרי 6 שנים הקרן נזילה, אבל הפטור ממס נשאר גם אם לא מושכים — לכן אין סיבה למשוך בלי צורך.', 'After 6 years it is liquid, but the tax exemption remains if you leave it.'),
+    'conc':           tr('נייר בודד שמהווה מעל 30% מהתיק חושף אותך לסיכון של חברה אחת. קרנות מחקות מדד רחב (S&P 500, עולמי) כבר מפוזרות — ולכן לא מסומנות.', 'A single non-index holding over 30% concentrates company risk. Broad index funds are already diversified and are not flagged.'),
+    'mature':         tr('פיקדון שמגיע לפירעון בתוך 45 יום. בלי החלטה מראש הכסף עלול להתחדש בריבית נמוכה או לשבת בעו"ש.', 'A deposit maturing within 45 days. Decide ahead of time.'),
+    'drift':          tr('השוואה בין האחוז של כל סוג נכס היום ליעד שהגדרת בעמוד התכנון. סטייה של 5% ומעלה משנה את רמת הסיכון שבחרת.', 'Compares today\'s mix with your targets; 5%+ drift changes your chosen risk level.'),
+    'fi-on-track':    tr('עצמאות כלכלית = הנכסים הנזילים (ללא פנסיה ונדל"ן), בערכי היום, מגיעים להוצאה שנתית ÷ שיעור משיכה בטוח (4% כברירת מחדל).', 'FI = investable assets (excl. pension and real estate), in today\'s money, reach annual spending ÷ safe withdrawal rate (4%).'),
+    'fi-late':        tr('עצמאות כלכלית = הנכסים הנזילים (ללא פנסיה ונדל"ן), בערכי היום, מגיעים להוצאה שנתית ÷ שיעור משיכה בטוח (4% כברירת מחדל). הפנסיה תשלים הכנסה מגיל הפרישה.', 'FI = investable assets reach annual spending ÷ withdrawal rate. Pension adds income from retirement age.'),
+    'stale':          tr('תחזיות והמלצות מדויקות רק כמו הנתונים. עדכון חודשי של יתרות שומר גם על גרף ההיסטוריה.', 'Forecasts are only as good as the data; monthly updates also keep your history chart.'),
+    'no-contrib':     tr('בלי הפקדות חודשיות, התחזית מניחה שהנכסים רק יצברו תשואה.', 'Without monthly deposits, forecasts assume growth only.'),
+  };
+  return W[key] || W[id] || '';
 }
 
 export { FEE_BENCHMARKS };

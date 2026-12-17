@@ -66,10 +66,21 @@ export function donutBlock(canvasId, slices, { centerLabel = '', centerValue = '
     </div>`;
 }
 
-export function kpi(label, value, { sub = '', tone = '', icon = '' } = {}) {
+/**
+ * "?" help button. Hover or focus shows the explanation; click pins it (works on touch).
+ * The text lives in data-help and is shown in one shared floating bubble (see app.js).
+ */
+export function helpTip(text, label = '') {
+  if (!text) return '';
+  return `<button type="button" class="help-btn" data-help="${escapeHtml(text)}" aria-label="${escapeHtml(label || tr('הסבר', 'Explanation'))}"
+    onmouseenter="window.__help(this,'show')" onmouseleave="window.__help(this,'hide')" onfocus="window.__help(this,'show')" onblur="window.__help(this,'hide')"
+    onclick="event.stopPropagation();window.__help(this,'toggle')">?</button>`;
+}
+
+export function kpi(label, value, { sub = '', tone = '', icon = '', help = '' } = {}) {
   return `
     <div class="kpi ${tone ? 'kpi-' + tone : ''}">
-      <div class="kpi-label">${icon ? `<span aria-hidden="true">${icon}</span> ` : ''}${label}</div>
+      <div class="kpi-label">${icon ? `<span aria-hidden="true">${icon}</span> ` : ''}${label}${help ? ' ' + helpTip(help, label) : ''}</div>
       <div class="kpi-value">${value}</div>
       ${sub ? `<div class="kpi-sub">${sub}</div>` : ''}
     </div>`;
@@ -84,18 +95,20 @@ const SEVERITY_LABEL = () => ({
 
 export function insightCard(i, { compact = false } = {}) {
   const label = SEVERITY_LABEL()[i.severity];
+  // compact cards expand in place on click to show the full explanation
   return `
-    <article class="insight insight-${i.severity}">
+    <article class="insight insight-${i.severity}${compact ? ' is-compact' : ''}" ${compact ? `onclick="if(!event.target.closest('button,a'))this.classList.toggle('expanded')"` : ''}>
       <div class="insight-icon" aria-hidden="true">${i.icon || '💡'}</div>
       <div class="insight-main">
         <div class="insight-head">
           <span class="status-pill status-${i.severity}">${label}</span>
           <h3 class="insight-title">${escapeHtml(i.title)}</h3>
+          ${helpTip(i.why, tr('למה ההמלצה הזו?', 'Why this recommendation?'))}
         </div>
-        ${compact ? '' : `<p class="insight-body">${escapeHtml(i.body)}</p>`}
+        <p class="insight-body">${escapeHtml(i.body)}</p>
         <div class="insight-actions">
           ${i.action ? `<button type="button" class="btn btn-ghost btn-sm" onclick="window.__navigate('${i.action.hash}')">${escapeHtml(i.action.label)} ›</button>` : ''}
-          ${compact ? `<button type="button" class="link-btn" onclick="window.__navigate('#planning')">${tr('פרטים', 'Details')}</button>` : ''}
+          ${compact ? `<button type="button" class="link-btn" onclick="this.closest('.insight').classList.toggle('expanded')">${tr('פרטים', 'Details')}</button>` : ''}
           ${!compact && i.severity !== 'high' ? `<button type="button" class="link-btn" onclick="window.__dismissInsight('${i.id}')">${tr('הסתר', 'Dismiss')}</button>` : ''}
         </div>
       </div>
@@ -134,3 +147,17 @@ export function relativeDate(iso) {
 }
 
 export function typeLabel(type) { return t('type.' + type); }
+
+/** Review findings (pension/fund opinion). items: [{tone,title,text,why}] */
+export function reviewList(items) {
+  const icon = { good: '✓', warning: '!', critical: '!', info: 'i' };
+  const label = { good: tr('תקין', 'Good'), warning: tr('לשיפור', 'Improve'), critical: tr('דורש טיפול', 'Action needed'), info: tr('לידיעה', 'Note') };
+  return `<ul class="review-list">${items.map(r => `
+    <li class="review review-${r.tone}">
+      <span class="review-icon" aria-hidden="true">${icon[r.tone]}</span>
+      <div class="review-main">
+        <div class="review-head"><span class="visually-hidden">${label[r.tone]}: </span><strong>${escapeHtml(r.title)}</strong>${helpTip(r.why)}</div>
+        ${r.text ? `<p>${escapeHtml(r.text)}</p>` : ''}
+      </div>
+    </li>`).join('')}</ul>`;
+}

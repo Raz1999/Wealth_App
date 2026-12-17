@@ -1,21 +1,21 @@
 import { setLanguage, getLanguage, t, tr } from './i18n.js';
 import { loadData, saveData, clearData, snapshotNetWorth, normalize } from './storage.js';
-import { listAssets, getAsset, createAsset, updateAsset, deleteAsset } from './assets.js';
+import { listAssets, getAsset, createAsset, updateAsset, deleteAsset, defaultAssetName } from './assets.js';
 import { listLiabilities, getLiability, createLiability, updateLiability, deleteLiability, projectLiability, totalLiabilities } from './liabilities.js';
-import { refreshPortfolioHoldings } from './market.js';
-import { projectAsset, computeTargetForecast, getAssetCurrentValue, computeRequiredMonthly, fiAnalysis, holdingsBreakdown } from './calculations.js';
+import { refreshPortfolioHoldings, loadCatalog, searchCatalog, lookupSymbol, isSecurityNumber, normalizeSymbol } from './market.js';
+import { projectAsset, computeTargetForecast, getAssetCurrentValue, computeRequiredMonthly, fiAnalysis, portfolioOutlook, ASSET_CLASSES } from './calculations.js';
+import { trackRate } from './reviews.js';
 import { renderProjectionChart, renderAllocationChart, renderHistoryChart, renderBarChart } from './charts.js';
 import { formatCurrency } from './utils.js';
 import { generateInsights } from './insights.js';
 import { buildDemoData } from './demo.js';
 import { renderDashboard, buildAllocationSlices } from '../templates/dashboard.js';
-import { renderProduct, holdingEditRow } from '../templates/product.js';
+import { renderProduct, holdingEditRow, portfolioSlices, renderOutlook } from '../templates/product.js';
 import { renderLiability } from '../templates/liability.js';
 import { renderTypePicker } from '../templates/type-picker.js';
 import { renderPlanning, renderTargetResult, renderFiResult, renderPensionResult, renderDebtResult, feeBars } from '../templates/planning.js';
 import { renderQuickUpdate } from '../templates/update.js';
 import { renderSettings } from '../templates/settings.js';
-import { sliceColor, foldSlices } from '../templates/ui.js';
 import { renderSimulator, renderAccordionBody } from '../templates/simulator.js';
 import {
   initSimulator, getSimHorizon, setSimHorizon,
@@ -32,6 +32,7 @@ const PRIMARY = () => document.documentElement.getAttribute('data-theme') === 'd
 const NEUTRAL = '#8c8c8c';
 
 let _allocMode = 'type';
+let _holdingsMode = 'holding';
 let _dashHorizon = 240;
 let _lastBase = null;
 
@@ -148,12 +149,14 @@ function route() {
     if (param === 'new' && !type) { mount(renderTypePicker(), 'add'); }
     else {
       const assetId = param === 'new' ? null : param;
-      mount(renderProduct(assetId, type), assetId ? 'dashboard' : 'add');
+      mount(renderProduct(assetId, type, { settings: loadData().settings, holdingsMode: _holdingsMode }), assetId ? 'dashboard' : 'add');
       const asset = assetId ? getAsset(assetId) : null;
       if (asset) {
-        renderProductChart(asset, 240);
-        if (asset.type === 'portfolio') renderHoldingsDonut(asset);
-        else if ((asset.valueHistory || []).length >= 2) renderHistoryChart('chart-asset-history', asset.valueHistory, { color: asset.color });
+        if (asset.type === 'portfolio') { renderHoldingsDonut(asset); renderOutlookChart(asset, 10); }
+        else {
+          renderProductChart(asset, 240);
+          if ((asset.valueHistory || []).length >= 2) renderHistoryChart('chart-asset-history', asset.valueHistory, { color: asset.color });
+        }
       }
     }
 
@@ -208,14 +211,144 @@ function renderProductChart(asset, months) {
 }
 
 function renderHoldingsDonut(asset) {
-  const holdings = asset.fields?.holdings || [];
-  const rows = holdingsBreakdown(asset);
-  const slices = foldSlices(rows.map(r => ({
-    label: r.name, value: r.value,
-    color: r.isCash ? '#8c8c8c' : sliceColor(holdings.findIndex(h => h.ticker === r.ticker)),
-  })));
+  const slices = portfolioSlices(asset, _holdingsMode);
   if (slices.some(s => s.value > 0)) renderAllocationChart('chart-holdings', slices);
 }
+
+/** Fan chart: expected path with the 10th–90th percentile band. */
+function renderOutlookChart(asset, years) {
+  if (!document.getElementById('chart-outlook')) return;
+  const pts = [];
+  for (let y = 0; y <= years; y++) pts.push({ y, ...portfolioOutlook(asset, y) });
+  const c = PRIMARY();
+  renderProjectionChart('chart-outlook', [
+    { label: tr('תרחיש חלש', 'Weak scenario'), data: pts.map(p => ({ x: p.y * 12, y: Math.round(p.low) })), color: NEUTRAL, width: 1, dashed: true },
+    { label: tr('תרחיש חזק', 'Strong scenario'), data: pts.map(p => ({ x: p.y * 12, y: Math.round(p.high) })), color: NEUTRAL, width: 1, dashed: true, fill: '-1', fillColor: c, fillOpacity: 0.1 },
+    { label: tr('צפוי', 'Expected'), data: pts.map(p => ({ x: p.y * 12, y: Math.round(p.expected) })), color: c, width: 2.5 },
+  ], { months: years * 12 });
+}
+
+window.__setHoldingsMode = (mode) => {
+  _holdingsMode = mode;
+  document.querySelectorAll('[onclick^="window.__setHoldingsMode"]').forEach(b => {
+    const on = b.getAttribute('onclick').includes(`'${mode}'`);
+    b.classList.toggle('active', on); b.setAttribute('aria-pressed', on);
+  });
+  const asset = getAsset(currentRoute().param);
+  if (!asset) return;
+  const y = window.scrollY; route(); window.scrollTo({ top: y });
+};
+
+window.__setOutlook = (years, btn) => {
+  btn.parentElement.querySelectorAll('.seg-btn').forEach(b => { b.classList.toggle('active', b === btn); b.setAttribute('aria-pressed', b === btn); });
+  const asset = getAsset(currentRoute().param);
+  if (!asset) return;
+  document.getElementById('outlook-result').innerHTML = renderOutlook(asset, years);
+  renderOutlookChart(asset, years);
+};
+
+// ─── Holding autocomplete (combobox) ──────────────────────────────
+// Catalog `he` is the real Hebrew name only for TASE securities; for foreign ones it is a search keyword.
+const displayName = it => (it.cur === 'ILA' && it.he) ? it.he : it.n;
+let _catalogItems = [];
+loadCatalog().then(items => { _catalogItems = items; });
+
+function acItems(input) {
+  const q = input.value.trim();
+  const res = q ? searchCatalog(_catalogItems, q, 8) : [];
+  const out = res.map(it => ({ kind: 'item', it }));
+  if (q && isSecurityNumber(q) && !res.some(r => r.s === normalizeSymbol(q)))
+    out.push({ kind: 'manual', label: tr(`נייר מספר ${q} — הזנה ידנית של שם ושווי`, `Security #${q} — enter name & value manually`) });
+  else if (q && !res.length)
+    out.push({ kind: 'manual', label: tr(`"${q}" לא ברשימה — הזן שווי ידנית`, `"${q}" not in list — enter value manually`) });
+  return out;
+}
+
+function acRender(input) {
+  const list = input.parentElement.querySelector('.ac-list');
+  const items = acItems(input);
+  input._acItems = items; input._acIndex = -1;
+  if (!items.length || document.activeElement !== input) { list.hidden = true; input.setAttribute('aria-expanded', 'false'); return; }
+  list.innerHTML = items.map((x, i) => x.kind === 'item'
+    ? `<li role="option" id="ac-${i}" class="ac-opt" onmousedown="event.preventDefault();window.__acPick(this, ${i})">
+         <span class="ac-sym ltr">${x.it.s}</span><span class="ac-name">${displayName(x.it)}</span>
+         <span class="ac-cls">${tr(ASSET_CLASSES[x.it.c]?.he || '', ASSET_CLASSES[x.it.c]?.en || '')}</span></li>`
+    : `<li role="option" id="ac-${i}" class="ac-opt ac-manual" onmousedown="event.preventDefault();window.__acPick(this, ${i})">✍️ ${x.label}</li>`).join('');
+  list.hidden = false; input.setAttribute('aria-expanded', 'true');
+}
+
+window.__acInput = (input) => {
+  if (!_catalogItems.length) loadCatalog().then(items => { _catalogItems = items; acRender(input); });
+  acRender(input);
+};
+window.__acClose = (input) => {
+  const list = input.parentElement.querySelector('.ac-list');
+  if (list) list.hidden = true;
+  input.setAttribute('aria-expanded', 'false');
+};
+window.__acKey = (e, input) => {
+  const items = input._acItems || [];
+  const list = input.parentElement.querySelector('.ac-list');
+  if (!items.length || list.hidden) return;
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    input._acIndex = (input._acIndex + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+    list.querySelectorAll('.ac-opt').forEach((li, i) => li.classList.toggle('active', i === input._acIndex));
+    input.setAttribute('aria-activedescendant', 'ac-' + input._acIndex);
+  } else if (e.key === 'Enter') {
+    e.preventDefault();
+    choose(input, Math.max(0, input._acIndex));
+  } else if (e.key === 'Escape') { window.__acClose(input); }
+};
+window.__acPick = (li, i) => choose(li.closest('.ac-wrap').querySelector('input'), i);
+
+async function choose(input, i) {
+  const x = input._acItems?.[i];
+  const row = input.closest('[data-holding]');
+  if (!x || !row) return;
+  const set = (f, v) => { const el = row.querySelector(`[data-f="${f}"]`); if (el) el.value = v ?? ''; };
+  const res = row.querySelector('.he-resolved');
+  window.__acClose(input);
+  if (x.kind === 'manual') {
+    const q = input.value.trim();
+    const name = prompt(tr('שם הנייר (כפי שמופיע באפליקציה):', 'Security name:'), row.querySelector('[data-f="name"]').value || '') || q;
+    set('name', name); set('cg', ''); set('assetClass', row.querySelector('[data-f="assetClass"]').value || 'manual');
+    row.querySelector('.he-manual').hidden = row.querySelector('[data-f="assetClass"]').value !== 'manual';
+    row.dataset.priceIls = '';
+    res.innerHTML = `<span class="he-res-name">${name}</span><span class="pill">${tr('שווי ידני', 'Manual value')}</span>`;
+    row.querySelector('[data-f="totalValue"]').focus();
+    return;
+  }
+  const it = x.it;
+  input.value = it.s;
+  set('name', displayName(it)); set('cg', it.cg || '');
+  set('assetClass', it.c); row.querySelector('.he-manual').hidden = it.c !== 'manual';
+  res.innerHTML = `<span class="he-res-name">${displayName(it)}</span><span class="pill">${tr('מושך מחיר…', 'Fetching price…')}</span>`;
+  row.querySelector('[data-f="quantity"]').focus();
+  const { quote } = await lookupSymbol(it.s);
+  if (quote?.priceILS) {
+    row.dataset.priceIls = quote.priceILS;
+    res.querySelector('.pill').outerHTML = `<span class="pill pill-good">${tr('מחיר', 'Price')} ${formatCurrency(quote.priceILS)}</span>`;
+    window.__holdingQty(row.querySelector('[data-f="quantity"]'));
+  } else {
+    row.dataset.priceIls = '';
+    res.querySelector('.pill').outerHTML = `<span class="pill">${tr('אין מחיר כרגע — הזן שווי', 'No price now — enter value')}</span>`;
+  }
+}
+
+/** Quantity typed → value = quantity × known price. */
+window.__holdingQty = (qtyInput) => {
+  const row = qtyInput.closest('[data-holding]');
+  const p = Number(row?.dataset.priceIls);
+  const q = Number(qtyInput.value);
+  if (p && q) row.querySelector('[data-f="totalValue"]').value = Math.round(p * q);
+};
+
+window.__trackChanged = (sel) => {
+  const r = trackRate(sel.value, loadData().settings.currentAge);
+  const el = document.getElementById('f-expectedReturn');
+  if (r != null && el) el.value = r;
+};
 
 function renderFiChart() {
   const data = loadData();
@@ -232,11 +365,16 @@ function renderFiChart() {
 // ─── Market prices ────────────────────────────────────────────────
 let _refreshing = false;
 
-async function refreshAsset(asset, cache) {
-  const { holdings, updated, failed } = await refreshPortfolioHoldings(asset, cache);
+async function refreshAsset(asset) {
+  const { holdings, updated, manual } = await refreshPortfolioHoldings(asset);
   if (updated) updateAsset(asset.id, { fields: { holdings, pricesUpdatedAt: new Date().toISOString() } });
-  return { updated, failed };
+  return { updated, manual };
 }
+
+const priceMsg = (updated, manual) => updated
+  ? tr(`עודכנו ${updated} ניירות${manual.length ? ` · בשווי ידני: ${manual.join(', ')}` : ''}`, `Updated ${updated}${manual.length ? ` · manual: ${manual.join(', ')}` : ''}`)
+  : manual.length ? tr('אין מחיר אוטומטי לניירות האלה — השווי נשאר כפי שהזנת', 'No automatic prices for these — values kept as entered')
+  : tr('לא התקבלו מחירים — בדוק חיבור לאינטרנט', 'No prices received — check your connection');
 
 function setPriceStatus(text) {
   const el = document.getElementById('prices-status');
@@ -250,14 +388,10 @@ window.__refreshAssetPrices = async (id) => {
   const btn = document.getElementById('btn-refresh-prices');
   if (btn) { btn.disabled = true; btn.textContent = tr('מעדכן…', 'Updating…'); }
   setPriceStatus(tr('מושך מחירים…', 'Fetching prices…'));
-  const data = loadData();
-  const { updated, failed } = await refreshAsset(asset, data.marketCache);
-  const fresh = loadData(); fresh.marketCache = data.marketCache; saveData(fresh);
+  const { updated, manual } = await refreshAsset(asset);
   _refreshing = false;
   route();
-  setPriceStatus(updated
-    ? tr(`עודכנו ${updated} ניירות${failed.length ? ` · לא נמצאו: ${failed.join(', ')}` : ''}`, `Updated ${updated}${failed.length ? ` · not found: ${failed.join(', ')}` : ''}`)
-    : tr('לא התקבלו מחירים — בדוק חיבור לאינטרנט או את הטיקרים', 'No prices received — check connection or tickers'));
+  setPriceStatus(priceMsg(updated, manual));
 };
 
 window.__refreshAllPrices = async (manual = false) => {
@@ -266,17 +400,16 @@ window.__refreshAllPrices = async (manual = false) => {
   if (!portfolios.length) return;
   _refreshing = true;
   if (manual) setPriceStatus(tr('מושך מחירים…', 'Fetching prices…'));
-  const data = loadData();
-  let total = 0; const failed = [];
+  let total = 0; const manualAll = [];
   for (const p of portfolios) {
-    const r = await refreshAsset(p, data.marketCache);
-    total += r.updated; failed.push(...r.failed);
+    const r = await refreshAsset(p);
+    total += r.updated; manualAll.push(...r.manual);
   }
-  const fresh = loadData(); fresh.marketCache = data.marketCache; fresh.settings.lastPriceRefresh = new Date().toISOString(); saveData(fresh);
+  const fresh = loadData(); fresh.settings.lastPriceRefresh = new Date().toISOString(); saveData(fresh);
   _refreshing = false;
   const { base } = currentRoute();
   if (manual || base === 'dashboard') route();
-  if (manual) setPriceStatus(total ? tr(`עודכנו ${total} ניירות${failed.length ? ` · לא נמצאו: ${failed.join(', ')}` : ''}`, `Updated ${total}`) : tr('לא התקבלו מחירים', 'No prices received'));
+  if (manual) setPriceStatus(priceMsg(total, manualAll));
   else if (total) toast(tr(`מחירי שוק עודכנו (${total})`, `Market prices updated (${total})`));
 };
 
@@ -314,10 +447,12 @@ window.__saveAsset = (e, idOrNew, type) => {
   const form = e.target;
   if (!form.reportValidity()) return;
   const data = Object.fromEntries(new FormData(form));
-  const name = (data.name || '').trim(); const icon = (data.icon || '').trim();
+  const sameType = listAssets().filter(a => a.type === type && a.id !== idOrNew).map(a => a.name);
+  const name = (data.name || '').trim() || defaultAssetName(t('type.' + type), sameType);
+  const icon = (data.icon || '').trim();
   delete data.name; delete data.icon;
   const fields = {};
-  Object.entries(data).forEach(([k, v]) => { fields[k] = ['company', 'track', 'broker', 'bank', 'fundName', 'description', 'address', 'exchange', 'maturityDate', 'liquidityDate', 'interestType', 'autoRenew'].includes(k) ? v : parseNumberish(v); });
+  Object.entries(data).forEach(([k, v]) => { fields[k] = ['company', 'track', 'trackKey', 'broker', 'bank', 'fundName', 'description', 'address', 'exchange', 'maturityDate', 'liquidityDate', 'interestType', 'autoRenew'].includes(k) ? v : parseNumberish(v); });
 
   if (type === 'portfolio') {
     const prev = idOrNew === 'new' ? [] : (getAsset(idOrNew)?.fields?.holdings || []);
@@ -329,17 +464,24 @@ window.__saveAsset = (e, idOrNew, type) => {
       const old = prev.find(h => h.ticker === ticker) || {};
       const quantity = Number(get('quantity')) || null;
       let totalValue = Number(get('totalValue')) || null;
+      const priceILS = Number(row.dataset.priceIls) || old.priceILS || null;
       const qtyChanged = quantity !== (old.quantity ?? null);
-      if (quantity && old.priceILS && (!totalValue || qtyChanged)) totalValue = Math.round(quantity * old.priceILS);
+      if (quantity && priceILS && (!totalValue || qtyChanged)) totalValue = Math.round(quantity * priceILS);
+      const gainRaw = get('gainILS');
+      const gainILS = gainRaw === '' ? null : Number(gainRaw);
+      const { projectionMode, ...rest } = old;
       fields.holdings.push({
-        ...old,
+        ...rest,
         ticker,
-        name: get('name') || old.name || '',
+        name: get('name') || old.name || ticker,
+        cg: get('cg') || old.cg || '',
         quantity,
-        costBasis: Number(get('costBasis')) || null,
         totalValue,
-        projectionMode: get('projectionMode') || 'manual',
-        manualReturn: Number(get('manualReturn')) || 0,
+        gainILS: Number.isFinite(gainILS) ? gainILS : null,
+        costBasis: Number.isFinite(gainILS) && gainILS !== null && totalValue ? totalValue - gainILS : null,
+        assetClass: get('assetClass') || 'manual',
+        manualReturn: get('manualReturn') === '' ? 6 : Number(get('manualReturn')) || 0,
+        ...(priceILS && !old.priceILS ? { priceILS } : {}),
       });
     });
   }
@@ -371,7 +513,9 @@ window.__saveLiability = (e, idOrNew, type) => {
   const form = e.target;
   if (!form.reportValidity()) return;
   const data = Object.fromEntries(new FormData(form));
-  const name = (data.name || '').trim(); const icon = (data.icon || '').trim();
+  const sameType = listLiabilities().filter(l => l.type === type && l.id !== idOrNew).map(l => l.name);
+  const name = (data.name || '').trim() || defaultAssetName(t('ltype.' + type), sameType);
+  const icon = (data.icon || '').trim();
   const fields = {
     lender: data.lender || '',
     balance: Number(data.balance) || 0,
@@ -672,6 +816,47 @@ window.__simReset = (assetId) => {
   updateSimImpactBar();
   updateSimChart();
 };
+
+// ─── Help tooltips ("?") ──────────────────────────────────────────
+let _helpPinned = null;
+function helpBubble() {
+  let el = document.getElementById('help-bubble');
+  if (!el) { el = document.createElement('div'); el.id = 'help-bubble'; el.className = 'help-bubble'; el.setAttribute('role', 'tooltip'); document.body.appendChild(el); }
+  return el;
+}
+function placeBubble(btn, el) {
+  el.textContent = btn.dataset.help;
+  el.style.left = '0px'; el.style.top = '0px';
+  el.classList.add('show');
+  const r = btn.getBoundingClientRect(), b = el.getBoundingClientRect();
+  const pad = 12;
+  let left = r.left + r.width / 2 - b.width / 2;
+  left = Math.max(pad, Math.min(left, window.innerWidth - b.width - pad));
+  let top = r.bottom + 8;
+  if (top + b.height > window.innerHeight - pad) top = r.top - b.height - 8;
+  el.style.left = left + 'px'; el.style.top = Math.max(pad, top) + 'px';
+}
+window.__help = (btn, action) => {
+  const el = helpBubble();
+  if (action === 'toggle') {
+    if (_helpPinned === btn) { _helpPinned = null; btn.setAttribute('aria-expanded', 'false'); el.classList.remove('show', 'pinned'); return; }
+    if (_helpPinned) _helpPinned.setAttribute('aria-expanded', 'false');
+    _helpPinned = btn; btn.setAttribute('aria-expanded', 'true');
+    placeBubble(btn, el); el.classList.add('pinned');
+    return;
+  }
+  if (_helpPinned) return; // a pinned bubble stays until closed
+  if (action === 'show') placeBubble(btn, el); else el.classList.remove('show');
+};
+function closeHelp() {
+  if (_helpPinned) _helpPinned.setAttribute('aria-expanded', 'false');
+  _helpPinned = null;
+  document.getElementById('help-bubble')?.classList.remove('show', 'pinned');
+}
+document.addEventListener('click', (e) => { if (!e.target.closest('.help-btn')) closeHelp(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeHelp(); });
+window.addEventListener('scroll', closeHelp, { passive: true });
+window.addEventListener('hashchange', closeHelp);
 
 // ─── PWA: install prompt + service worker ─────────────────────────
 let _installPrompt = null;

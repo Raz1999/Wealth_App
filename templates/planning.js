@@ -2,14 +2,14 @@ import { t, tr, getLanguage } from '../js/i18n.js';
 import { computeTargetForecast, computeRequiredMonthly, getAssetCurrentValue, fiAnalysis, pensionAnnuity, feeImpact, monthsToRetirement } from '../js/calculations.js';
 import { liabilitySummary, extraPaymentImpact } from '../js/liabilities.js';
 import { formatCurrency, escapeHtml } from '../js/utils.js';
-import { insightCard, pageHeader, typeColor } from './ui.js';
+import { insightCard, pageHeader, typeColor, helpTip } from './ui.js';
 
 const esc = v => escapeHtml(v ?? '');
 
-function numInput(id, value, { min = 0, max = '', step = 1, width = '', handler = 'window.__savePlanning()', suffix = '', label = '' } = {}) {
+function numInput(id, value, { min = 0, max = '', step = 1, width = '', handler = 'window.__savePlanning()', suffix = '', label = '', help = '' } = {}) {
   return `
     <label class="inline-field">
-      <span class="inline-label">${label}</span>
+      <span class="inline-label">${label}${help ? ' ' + helpTip(help, label) : ''}</span>
       <span class="input-wrap${suffix ? ' has-suffix' : ''}">
         <input type="number" inputmode="decimal" class="form-input compact" id="${id}" value="${value ?? ''}" min="${min}" ${max !== '' ? `max="${max}"` : ''} step="${step}" ${width ? `style="width:${width}"` : ''} oninput="${handler}">
         ${suffix ? `<span class="input-suffix">${suffix}</span>` : ''}
@@ -63,7 +63,7 @@ function renderFiCard(assets, settings) {
       </div>
       <div class="inline-fields">
         ${numInput('pl-ret-exp', settings.retirementExpenses || settings.monthlyExpenses || '', { label: tr('הוצאה חודשית בפרישה', 'Monthly spend in retirement'), step: 500, suffix: '₪', width: '130px' })}
-        ${numInput('pl-wr', settings.withdrawalRate || 4, { label: tr('שיעור משיכה', 'Withdrawal rate'), step: 0.25, max: 10, suffix: '%', width: '90px' })}
+        ${numInput('pl-wr', settings.withdrawalRate || 4, { label: tr('שיעור משיכה', 'Withdrawal rate'), help: tr('כמה אחוז מהתיק אפשר למשוך כל שנה בפרישה בלי שייגמר. ״כלל ה-4%״ מבוסס על מחקרים היסטוריים; 3.5% שמרני יותר לפרישה מוקדמת.', 'Share of the portfolio you can withdraw yearly without running out. The 4% rule comes from historical studies; 3.5% is safer for early retirement.'), step: 0.25, max: 10, suffix: '%', width: '90px' })}
         ${numInput('pl-age', settings.currentAge || '', { label: t('target.currentAge'), min: 1, max: 99, width: '80px' })}
       </div>
       <div id="fi-result">${renderFiResult(assets, settings)}</div>
@@ -104,7 +104,7 @@ function renderPensionCard(assets, settings) {
       </div>
       <div class="inline-fields">
         ${numInput('pl-ret-age', settings.retirementAge || 67, { label: tr('גיל פרישה', 'Retirement age'), min: 40, max: 80, width: '80px' })}
-        ${numInput('pl-factor', settings.annuityFactor || 200, { label: tr('מקדם המרה', 'Conversion factor'), min: 100, max: 300, step: 1, width: '90px' })}
+        ${numInput('pl-factor', settings.annuityFactor || 200, { label: tr('מקדם המרה', 'Conversion factor'), help: tr('המספר שבו מחלקים את הצבירה כדי לקבל את הקצבה החודשית. מקדם 200 פירושו ש-1,000,000 ₪ = 5,000 ₪ לחודש. המקדם שלך מופיע בדוח השנתי של הקרן (בדרך כלל 190–210).', 'The balance is divided by this to get the monthly pension. 200 means 1,000,000 = 5,000 a month. Yours is in the annual statement (usually 190–210).'), min: 100, max: 300, step: 1, width: '90px' })}
       </div>
       <div id="pension-result">${renderPensionResult(assets, settings)}</div>
     </section>`;

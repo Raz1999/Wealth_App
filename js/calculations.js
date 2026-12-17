@@ -39,8 +39,37 @@ const MARKET_RATE_ANNUAL = 0.10; // S&P 500 historical average
 const TA125_RATE_ANNUAL  = 0.08; // ת"א 125 historical average
 const MSCI_WORLD_RATE    = 0.09; // MSCI World historical average
 
+/**
+ * Investment classes for portfolio holdings: long-run expected nominal return (%/yr) and volatility (%).
+ * Conservative, round planning assumptions — not predictions.
+ */
+const ASSET_CLASSES = {
+  us_index:     { rate: 9,  vol: 16, he: 'מדד אמריקאי (S&P 500 / שוק רחב)', en: 'US index (S&P 500 / total market)' },
+  nasdaq:       { rate: 10, vol: 22, he: 'נאסד"ק / טכנולוגיה',               en: 'Nasdaq / technology' },
+  global_index: { rate: 8,  vol: 15, he: 'מניות עולמי',                      en: 'Global equities' },
+  em_index:     { rate: 8,  vol: 20, he: 'שווקים מתעוררים',                  en: 'Emerging markets' },
+  il_index:     { rate: 8,  vol: 18, he: 'מדד ישראלי (ת"א 35/125)',          en: 'Israeli index (TA-35/125)' },
+  stock:        { rate: 8,  vol: 32, he: 'מניה בודדת',                       en: 'Single stock' },
+  bonds:        { rate: 4,  vol: 6,  he: 'אג"ח',                              en: 'Bonds' },
+  cash:         { rate: 4,  vol: 1,  he: 'מזומן / כספית / פיקדון',            en: 'Cash / money market' },
+  commodity:    { rate: 5,  vol: 16, he: 'זהב / סחורות',                     en: 'Gold / commodities' },
+  crypto:       { rate: 6,  vol: 70, he: 'קריפטו',                           en: 'Crypto' },
+  manual:       { rate: null, vol: 18, he: 'אחר — תשואה ידנית',              en: 'Other — manual return' },
+};
+
+const LEGACY_MODE_CLASS = { market: 'us_index', msci: 'global_index', ta125: 'il_index' };
+
+function holdingClass(h) {
+  if (h.assetClass && ASSET_CLASSES[h.assetClass]) return h.assetClass;
+  return LEGACY_MODE_CLASS[h.projectionMode] || 'manual';
+}
+
 /** Returns holding annual rate as a decimal (0–1). */
 function getHoldingRate(holding) {
+  if (holding.assetClass && ASSET_CLASSES[holding.assetClass] && holding.assetClass !== 'manual') {
+    return ASSET_CLASSES[holding.assetClass].rate / 100;
+  }
+  if (holding.assetClass === 'manual') return (holding.manualReturn || 0) / 100;
   if (holding.projectionMode === 'market')    return MARKET_RATE_ANNUAL;
   if (holding.projectionMode === 'ta125')     return TA125_RATE_ANNUAL;
   if (holding.projectionMode === 'msci')      return MSCI_WORLD_RATE;
@@ -87,7 +116,7 @@ function projectAsset(asset, totalMonths = 240) {
         depositFee:      (fields.depFee || 0) / 100,
         salary:          fields.salary || 0,
         employeeContrib: (fields.employeeContrib || 0) / 100,
-        employerContrib: (fields.employerContrib || 0) / 100,
+        employerContrib: ((fields.employerContrib || 0) + (type === 'pension' ? (fields.severanceContrib ?? 6) : 0)) / 100,
         months: m
       });
     } else if (type === 'deposit') {
@@ -148,11 +177,17 @@ function totalMonthlyContribution(assets) {
     const f = a.fields || {};
     if (a.type === 'checking' || a.type === 'deposit') return sum;
     if (a.type === 'pension' || a.type === 'hashtalamut') {
-      const gross = (f.salary || 0) * (((f.employeeContrib || 0) + (f.employerContrib || 0)) / 100);
-      return sum + gross * (1 - (f.depFee || 0) / 100);
+      return sum + salaryContribution(a) * (1 - (f.depFee || 0) / 100);
     }
     return sum + (f.monthlyContribution || 0);
   }, 0);
+}
+
+/** Gross monthly deposit from salary-based products (pension includes severance, default 6%). */
+function salaryContribution(asset) {
+  const f = asset.fields || {};
+  const sev = asset.type === 'pension' ? (f.severanceContrib ?? 6) : 0;
+  return (f.salary || 0) * ((f.employeeContrib || 0) + (f.employerContrib || 0) + sev) / 100;
 }
 
 /**
@@ -352,8 +387,49 @@ function portfolioTax(asset, taxRate = 0.25) {
   return { gain, tax, covered: rows.length, total: (asset.fields?.holdings || []).length };
 }
 
+
+/**
+ * Forward-looking view of a portfolio: expected value after `years`, plus a likely range
+ * (10th–90th percentile) from a lognormal model using each class's volatility and a uniform
+ * 0.6 correlation between holdings. Monthly contributions are included in the expected value
+ * and the range is scaled proportionally (an approximation, clearly labelled in the UI).
+ */
+function portfolioOutlook(asset, years) {
+  const holdings = asset.fields?.holdings || [];
+  const cash = asset.fields?.cash || 0;
+  const total = getAssetCurrentValue(asset);
+  const months = Math.round(years * 12);
+  const expected = projectAsset(asset, Math.max(months, 1)).at(-1)?.value ?? total;
+  if (!total) return { expected, low: expected, high: expected, vol: 0, rate: 0, byClass: [] };
+  const items = holdings.map(h => ({ w: (h.totalValue || 0) / total, vol: (ASSET_CLASSES[holdingClass(h)]?.vol ?? 18) / 100, cls: holdingClass(h), v: h.totalValue || 0 }));
+  if (cash > 0) items.push({ w: cash / total, vol: 0.01, cls: 'cash', v: cash });
+  const rho = 0.6;
+  let variance = 0;
+  items.forEach((a, i) => items.forEach((b, j) => { variance += a.w * b.w * a.vol * b.vol * (i === j ? 1 : rho); }));
+  const vol = Math.sqrt(variance);
+  const rate = getPortfolioEffectiveReturn(asset) / 100;
+  const z = 1.2816; // 10th / 90th percentile
+  const mu = Math.log(1 + rate) - vol * vol / 2;
+  const t = Math.max(years, 0.0001);
+  const median = Math.exp(mu * t), mean = Math.pow(1 + rate, t);
+  const lowF = Math.exp(mu * t - z * vol * Math.sqrt(t)) / mean;
+  const highF = Math.exp(mu * t + z * vol * Math.sqrt(t)) / mean;
+  const byClassMap = {};
+  items.forEach(it => { byClassMap[it.cls] = (byClassMap[it.cls] || 0) + it.v; });
+  const byClass = Object.entries(byClassMap).map(([cls, value]) => ({ cls, value, pct: value / total * 100 })).sort((a, b) => b.value - a.value);
+  return { expected, low: expected * lowF, high: expected * highF, median: expected * median / mean, vol: vol * 100, rate: rate * 100, byClass };
+}
+
+/** Holding-level forward projection (no contributions) for `years`. */
+function holdingOutlook(h, years) {
+  const r = getHoldingRate(h);
+  return (h.totalValue || 0) * Math.pow(1 + r, years);
+}
+
 const _exports = { projectStandard, projectPension, projectDeposit, projectAsset, totalMonthlyContribution, getHoldingRate, getAssetCurrentValue, computeTargetForecast, getPortfolioEffectiveReturn, computeRequiredMonthly,
-  assetAnnualReturn, avgAnnualReturn, projectedTotal, assetFee, feeImpact, monthsToRetirement, investableAssets, fiAnalysis, pensionAnnuity, holdingsBreakdown, portfolioTax };
+  assetAnnualReturn, avgAnnualReturn, projectedTotal, assetFee, feeImpact, monthsToRetirement, investableAssets, fiAnalysis, pensionAnnuity, holdingsBreakdown, portfolioTax,
+  ASSET_CLASSES, holdingClass, portfolioOutlook, holdingOutlook, salaryContribution };
 if (typeof module !== 'undefined') module.exports = _exports;
 export { projectStandard, projectPension, projectDeposit, projectAsset, totalMonthlyContribution, getHoldingRate, getAssetCurrentValue, computeTargetForecast, getPortfolioEffectiveReturn, computeRequiredMonthly,
-  assetAnnualReturn, avgAnnualReturn, projectedTotal, assetFee, feeImpact, monthsToRetirement, investableAssets, fiAnalysis, pensionAnnuity, holdingsBreakdown, portfolioTax };
+  assetAnnualReturn, avgAnnualReturn, projectedTotal, assetFee, feeImpact, monthsToRetirement, investableAssets, fiAnalysis, pensionAnnuity, holdingsBreakdown, portfolioTax,
+  ASSET_CLASSES, holdingClass, portfolioOutlook, holdingOutlook, salaryContribution };

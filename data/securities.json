@@ -1,0 +1,1035 @@
+{
+"version": 1,
+"note": "Curated list of well-known securities for instant autocomplete. Prices come from data/prices.json (built by GitHub Actions).",
+"items": [
+{
+"s": "VOO",
+"n": "Vanguard S&P 500 ETF",
+"he": "מדד אמריקאי",
+"c": "us_index",
+"cur": "USD"
+},
+{
+"s": "SPY",
+"n": "SPDR S&P 500 ETF",
+"he": "מדד אמריקאי",
+"c": "us_index",
+"cur": "USD"
+},
+{
+"s": "IVV",
+"n": "iShares Core S&P 500 ETF",
+"he": "מדד אמריקאי",
+"c": "us_index",
+"cur": "USD"
+},
+{
+"s": "SPLG",
+"n": "SPDR Portfolio S&P 500 ETF",
+"he": "מדד אמריקאי",
+"c": "us_index",
+"cur": "USD"
+},
+{
+"s": "VTI",
+"n": "Vanguard Total Stock Market ETF",
+"he": "מדד אמריקאי",
+"c": "us_index",
+"cur": "USD"
+},
+{
+"s": "ITOT",
+"n": "iShares Core S&P Total U.S. Stock Market",
+"he": "מדד אמריקאי",
+"c": "us_index",
+"cur": "USD"
+},
+{
+"s": "SCHB",
+"n": "Schwab U.S. Broad Market ETF",
+"he": "מדד אמריקאי",
+"c": "us_index",
+"cur": "USD"
+},
+{
+"s": "DIA",
+"n": "SPDR Dow Jones Industrial Average ETF",
+"he": "מדד אמריקאי",
+"c": "us_index",
+"cur": "USD"
+},
+{
+"s": "IWM",
+"n": "iShares Russell 2000 ETF",
+"he": "מדד אמריקאי",
+"c": "us_index",
+"cur": "USD"
+},
+{
+"s": "RSP",
+"n": "Invesco S&P 500 Equal Weight ETF",
+"he": "מדד אמריקאי",
+"c": "us_index",
+"cur": "USD"
+},
+{
+"s": "SCHD",
+"n": "Schwab U.S. Dividend Equity ETF",
+"he": "מדד אמריקאי",
+"c": "us_index",
+"cur": "USD"
+},
+{
+"s": "VIG",
+"n": "Vanguard Dividend Appreciation ETF",
+"he": "מדד אמריקאי",
+"c": "us_index",
+"cur": "USD"
+},
+{
+"s": "VYM",
+"n": "Vanguard High Dividend Yield ETF",
+"he": "מדד אמריקאי",
+"c": "us_index",
+"cur": "USD"
+},
+{
+"s": "QQQ",
+"n": "Invesco QQQ Trust (Nasdaq-100)",
+"he": "נאסד\"ק / טכנולוגיה",
+"c": "nasdaq",
+"cur": "USD"
+},
+{
+"s": "QQQM",
+"n": "Invesco Nasdaq 100 ETF",
+"he": "נאסד\"ק / טכנולוגיה",
+"c": "nasdaq",
+"cur": "USD"
+},
+{
+"s": "VGT",
+"n": "Vanguard Information Technology ETF",
+"he": "נאסד\"ק / טכנולוגיה",
+"c": "nasdaq",
+"cur": "USD"
+},
+{
+"s": "XLK",
+"n": "Technology Select Sector SPDR",
+"he": "נאסד\"ק / טכנולוגיה",
+"c": "nasdaq",
+"cur": "USD"
+},
+{
+"s": "SMH",
+"n": "VanEck Semiconductor ETF",
+"he": "נאסד\"ק / טכנולוגיה",
+"c": "nasdaq",
+"cur": "USD"
+},
+{
+"s": "SOXX",
+"n": "iShares Semiconductor ETF",
+"he": "נאסד\"ק / טכנולוגיה",
+"c": "nasdaq",
+"cur": "USD"
+},
+{
+"s": "ARKK",
+"n": "ARK Innovation ETF",
+"he": "נאסד\"ק / טכנולוגיה",
+"c": "nasdaq",
+"cur": "USD"
+},
+{
+"s": "VT",
+"n": "Vanguard Total World Stock ETF",
+"he": "מניות עולמי",
+"c": "global_index",
+"cur": "USD"
+},
+{
+"s": "ACWI",
+"n": "iShares MSCI ACWI ETF",
+"he": "מניות עולמי",
+"c": "global_index",
+"cur": "USD"
+},
+{
+"s": "URTH",
+"n": "iShares MSCI World ETF",
+"he": "מניות עולמי",
+"c": "global_index",
+"cur": "USD"
+},
+{
+"s": "VXUS",
+"n": "Vanguard Total International Stock ETF",
+"he": "מניות עולמי",
+"c": "global_index",
+"cur": "USD"
+},
+{
+"s": "VEA",
+"n": "Vanguard FTSE Developed Markets ETF",
+"he": "מניות עולמי",
+"c": "global_index",
+"cur": "USD"
+},
+{
+"s": "EFA",
+"n": "iShares MSCI EAFE ETF",
+"he": "מניות עולמי",
+"c": "global_index",
+"cur": "USD"
+},
+{
+"s": "IXUS",
+"n": "iShares Core MSCI Total International Stock",
+"he": "מניות עולמי",
+"c": "global_index",
+"cur": "USD"
+},
+{
+"s": "CSPX.L",
+"n": "iShares Core S&P 500 UCITS ETF (Acc)",
+"he": "מדד אמריקאי (אירלנד)",
+"c": "us_index",
+"cur": "USD"
+},
+{
+"s": "VUAA.L",
+"n": "Vanguard S&P 500 UCITS ETF (Acc)",
+"he": "מדד אמריקאי (אירלנד)",
+"c": "us_index",
+"cur": "USD"
+},
+{
+"s": "VWRA.L",
+"n": "Vanguard FTSE All-World UCITS ETF (Acc)",
+"he": "מניות עולמי (אירלנד)",
+"c": "global_index",
+"cur": "USD"
+},
+{
+"s": "IWDA.L",
+"n": "iShares Core MSCI World UCITS ETF (Acc)",
+"he": "מניות עולמי (אירלנד)",
+"c": "global_index",
+"cur": "USD"
+},
+{
+"s": "EQQQ.L",
+"n": "Invesco EQQQ Nasdaq-100 UCITS ETF",
+"he": "נאסד\"ק (אירלנד)",
+"c": "nasdaq",
+"cur": "GBp"
+},
+{
+"s": "VWO",
+"n": "Vanguard FTSE Emerging Markets ETF",
+"he": "שווקים מתעוררים",
+"c": "em_index",
+"cur": "USD"
+},
+{
+"s": "EEM",
+"n": "iShares MSCI Emerging Markets ETF",
+"he": "שווקים מתעוררים",
+"c": "em_index",
+"cur": "USD"
+},
+{
+"s": "IEMG",
+"n": "iShares Core MSCI Emerging Markets",
+"he": "שווקים מתעוררים",
+"c": "em_index",
+"cur": "USD"
+},
+{
+"s": "EIS",
+"n": "iShares MSCI Israel ETF",
+"he": "מדד ישראל (ארה\"ב)",
+"c": "il_index",
+"cur": "USD"
+},
+{
+"s": "BND",
+"n": "Vanguard Total Bond Market ETF",
+"he": "אג\"ח",
+"c": "bonds",
+"cur": "USD"
+},
+{
+"s": "AGG",
+"n": "iShares Core U.S. Aggregate Bond ETF",
+"he": "אג\"ח",
+"c": "bonds",
+"cur": "USD"
+},
+{
+"s": "TLT",
+"n": "iShares 20+ Year Treasury Bond ETF",
+"he": "אג\"ח",
+"c": "bonds",
+"cur": "USD"
+},
+{
+"s": "IEF",
+"n": "iShares 7-10 Year Treasury Bond ETF",
+"he": "אג\"ח",
+"c": "bonds",
+"cur": "USD"
+},
+{
+"s": "SHY",
+"n": "iShares 1-3 Year Treasury Bond ETF",
+"he": "אג\"ח",
+"c": "bonds",
+"cur": "USD"
+},
+{
+"s": "BNDX",
+"n": "Vanguard Total International Bond ETF",
+"he": "אג\"ח",
+"c": "bonds",
+"cur": "USD"
+},
+{
+"s": "LQD",
+"n": "iShares iBoxx $ Investment Grade Corporate Bond",
+"he": "אג\"ח",
+"c": "bonds",
+"cur": "USD"
+},
+{
+"s": "TIP",
+"n": "iShares TIPS Bond ETF",
+"he": "אג\"ח",
+"c": "bonds",
+"cur": "USD"
+},
+{
+"s": "SGOV",
+"n": "iShares 0-3 Month Treasury Bond ETF",
+"he": "מזומן דולרי / אג\"ח קצר",
+"c": "cash",
+"cur": "USD"
+},
+{
+"s": "BIL",
+"n": "SPDR Bloomberg 1-3 Month T-Bill ETF",
+"he": "מזומן דולרי / אג\"ח קצר",
+"c": "cash",
+"cur": "USD"
+},
+{
+"s": "GLD",
+"n": "SPDR Gold Shares",
+"he": "זהב / כסף",
+"c": "commodity",
+"cur": "USD"
+},
+{
+"s": "IAU",
+"n": "iShares Gold Trust",
+"he": "זהב / כסף",
+"c": "commodity",
+"cur": "USD"
+},
+{
+"s": "SLV",
+"n": "iShares Silver Trust",
+"he": "זהב / כסף",
+"c": "commodity",
+"cur": "USD"
+},
+{
+"s": "VNQ",
+"n": "Vanguard Real Estate ETF",
+"he": "נדל\"ן מניב (REIT)",
+"c": "us_index",
+"cur": "USD"
+},
+{
+"s": "AAPL",
+"n": "Apple",
+"he": "מניה אמריקאית",
+"c": "stock",
+"cur": "USD"
+},
+{
+"s": "MSFT",
+"n": "Microsoft",
+"he": "מניה אמריקאית",
+"c": "stock",
+"cur": "USD"
+},
+{
+"s": "NVDA",
+"n": "NVIDIA",
+"he": "מניה אמריקאית",
+"c": "stock",
+"cur": "USD"
+},
+{
+"s": "GOOGL",
+"n": "Alphabet (Google) A",
+"he": "מניה אמריקאית",
+"c": "stock",
+"cur": "USD"
+},
+{
+"s": "GOOG",
+"n": "Alphabet (Google) C",
+"he": "מניה אמריקאית",
+"c": "stock",
+"cur": "USD"
+},
+{
+"s": "AMZN",
+"n": "Amazon",
+"he": "מניה אמריקאית",
+"c": "stock",
+"cur": "USD"
+},
+{
+"s": "META",
+"n": "Meta Platforms",
+"he": "מניה אמריקאית",
+"c": "stock",
+"cur": "USD"
+},
+{
+"s": "TSLA",
+"n": "Tesla",
+"he": "מניה אמריקאית",
+"c": "stock",
+"cur": "USD"
+},
+{
+"s": "BRK-B",
+"n": "Berkshire Hathaway B",
+"he": "מניה אמריקאית",
+"c": "stock",
+"cur": "USD"
+},
+{
+"s": "AVGO",
+"n": "Broadcom",
+"he": "מניה אמריקאית",
+"c": "stock",
+"cur": "USD"
+},
+{
+"s": "JPM",
+"n": "JPMorgan Chase",
+"he": "מניה אמריקאית",
+"c": "stock",
+"cur": "USD"
+},
+{
+"s": "V",
+"n": "Visa",
+"he": "מניה אמריקאית",
+"c": "stock",
+"cur": "USD"
+},
+{
+"s": "MA",
+"n": "Mastercard",
+"he": "מניה אמריקאית",
+"c": "stock",
+"cur": "USD"
+},
+{
+"s": "UNH",
+"n": "UnitedHealth",
+"he": "מניה אמריקאית",
+"c": "stock",
+"cur": "USD"
+},
+{
+"s": "JNJ",
+"n": "Johnson & Johnson",
+"he": "מניה אמריקאית",
+"c": "stock",
+"cur": "USD"
+},
+{
+"s": "PG",
+"n": "Procter & Gamble",
+"he": "מניה אמריקאית",
+"c": "stock",
+"cur": "USD"
+},
+{
+"s": "KO",
+"n": "Coca-Cola",
+"he": "מניה אמריקאית",
+"c": "stock",
+"cur": "USD"
+},
+{
+"s": "PEP",
+"n": "PepsiCo",
+"he": "מניה אמריקאית",
+"c": "stock",
+"cur": "USD"
+},
+{
+"s": "XOM",
+"n": "Exxon Mobil",
+"he": "מניה אמריקאית",
+"c": "stock",
+"cur": "USD"
+},
+{
+"s": "COST",
+"n": "Costco",
+"he": "מניה אמריקאית",
+"c": "stock",
+"cur": "USD"
+},
+{
+"s": "WMT",
+"n": "Walmart",
+"he": "מניה אמריקאית",
+"c": "stock",
+"cur": "USD"
+},
+{
+"s": "NFLX",
+"n": "Netflix",
+"he": "מניה אמריקאית",
+"c": "stock",
+"cur": "USD"
+},
+{
+"s": "AMD",
+"n": "AMD",
+"he": "מניה אמריקאית",
+"c": "stock",
+"cur": "USD"
+},
+{
+"s": "INTC",
+"n": "Intel",
+"he": "מניה אמריקאית",
+"c": "stock",
+"cur": "USD"
+},
+{
+"s": "ORCL",
+"n": "Oracle",
+"he": "מניה אמריקאית",
+"c": "stock",
+"cur": "USD"
+},
+{
+"s": "CRM",
+"n": "Salesforce",
+"he": "מניה אמריקאית",
+"c": "stock",
+"cur": "USD"
+},
+{
+"s": "ADBE",
+"n": "Adobe",
+"he": "מניה אמריקאית",
+"c": "stock",
+"cur": "USD"
+},
+{
+"s": "DIS",
+"n": "Disney",
+"he": "מניה אמריקאית",
+"c": "stock",
+"cur": "USD"
+},
+{
+"s": "NKE",
+"n": "Nike",
+"he": "מניה אמריקאית",
+"c": "stock",
+"cur": "USD"
+},
+{
+"s": "PLTR",
+"n": "Palantir",
+"he": "מניה אמריקאית",
+"c": "stock",
+"cur": "USD"
+},
+{
+"s": "TSM",
+"n": "Taiwan Semiconductor (TSMC)",
+"he": "מניה אמריקאית",
+"c": "stock",
+"cur": "USD"
+},
+{
+"s": "ASML",
+"n": "ASML",
+"he": "מניה אמריקאית",
+"c": "stock",
+"cur": "USD"
+},
+{
+"s": "BABA",
+"n": "Alibaba",
+"he": "מניה אמריקאית",
+"c": "stock",
+"cur": "USD"
+},
+{
+"s": "LLY",
+"n": "Eli Lilly",
+"he": "מניה אמריקאית",
+"c": "stock",
+"cur": "USD"
+},
+{
+"s": "NVO",
+"n": "Novo Nordisk",
+"he": "מניה אמריקאית",
+"c": "stock",
+"cur": "USD"
+},
+{
+"s": "MCD",
+"n": "McDonald's",
+"he": "מניה אמריקאית",
+"c": "stock",
+"cur": "USD"
+},
+{
+"s": "SBUX",
+"n": "Starbucks",
+"he": "מניה אמריקאית",
+"c": "stock",
+"cur": "USD"
+},
+{
+"s": "BA",
+"n": "Boeing",
+"he": "מניה אמריקאית",
+"c": "stock",
+"cur": "USD"
+},
+{
+"s": "UBER",
+"n": "Uber",
+"he": "מניה אמריקאית",
+"c": "stock",
+"cur": "USD"
+},
+{
+"s": "SHOP",
+"n": "Shopify",
+"he": "מניה אמריקאית",
+"c": "stock",
+"cur": "USD"
+},
+{
+"s": "PYPL",
+"n": "PayPal",
+"he": "מניה אמריקאית",
+"c": "stock",
+"cur": "USD"
+},
+{
+"s": "COIN",
+"n": "Coinbase",
+"he": "מניה אמריקאית",
+"c": "stock",
+"cur": "USD"
+},
+{
+"s": "MSTR",
+"n": "MicroStrategy (Strategy)",
+"he": "מניה אמריקאית",
+"c": "stock",
+"cur": "USD"
+},
+{
+"s": "TEVA",
+"n": "Teva Pharmaceutical (NYSE)",
+"he": "טבע (ניו יורק)",
+"c": "stock",
+"cur": "USD"
+},
+{
+"s": "CHKP",
+"n": "Check Point Software",
+"he": "צ'ק פוינט",
+"c": "stock",
+"cur": "USD"
+},
+{
+"s": "NICE",
+"n": "NICE Ltd (Nasdaq)",
+"he": "נייס (נאסד\"ק)",
+"c": "stock",
+"cur": "USD"
+},
+{
+"s": "WIX",
+"n": "Wix.com",
+"he": "וויקס",
+"c": "stock",
+"cur": "USD"
+},
+{
+"s": "MNDY",
+"n": "monday.com",
+"he": "מאנדיי",
+"c": "stock",
+"cur": "USD"
+},
+{
+"s": "CYBR",
+"n": "CyberArk",
+"he": "סייברארק",
+"c": "stock",
+"cur": "USD"
+},
+{
+"s": "ESLT",
+"n": "Elbit Systems (Nasdaq)",
+"he": "אלביט מערכות (נאסד\"ק)",
+"c": "stock",
+"cur": "USD"
+},
+{
+"s": "GLBE",
+"n": "Global-e Online",
+"he": "גלובל-אי",
+"c": "stock",
+"cur": "USD"
+},
+{
+"s": "NVMI",
+"n": "Nova Ltd (Nasdaq)",
+"he": "נובה (נאסד\"ק)",
+"c": "stock",
+"cur": "USD"
+},
+{
+"s": "TSEM",
+"n": "Tower Semiconductor (Nasdaq)",
+"he": "טאואר (נאסד\"ק)",
+"c": "stock",
+"cur": "USD"
+},
+{
+"s": "SEDG",
+"n": "SolarEdge",
+"he": "סולאראדג'",
+"c": "stock",
+"cur": "USD"
+},
+{
+"s": "FVRR",
+"n": "Fiverr",
+"he": "פייבר",
+"c": "stock",
+"cur": "USD"
+},
+{
+"s": "ZIM",
+"n": "ZIM Integrated Shipping",
+"he": "צים",
+"c": "stock",
+"cur": "USD"
+},
+{
+"s": "INMD",
+"n": "InMode",
+"he": "אינמוד",
+"c": "stock",
+"cur": "USD"
+},
+{
+"s": "TEVA.TA",
+"n": "Teva",
+"he": "טבע",
+"c": "stock",
+"cur": "ILA"
+},
+{
+"s": "LUMI.TA",
+"n": "Bank Leumi",
+"he": "בנק לאומי",
+"c": "stock",
+"cur": "ILA"
+},
+{
+"s": "POLI.TA",
+"n": "Bank Hapoalim",
+"he": "בנק הפועלים",
+"c": "stock",
+"cur": "ILA"
+},
+{
+"s": "DSCT.TA",
+"n": "Discount Bank",
+"he": "בנק דיסקונט",
+"c": "stock",
+"cur": "ILA"
+},
+{
+"s": "MZTF.TA",
+"n": "Mizrahi Tefahot",
+"he": "מזרחי טפחות",
+"c": "stock",
+"cur": "ILA"
+},
+{
+"s": "FIBI.TA",
+"n": "First International Bank",
+"he": "הבינלאומי",
+"c": "stock",
+"cur": "ILA"
+},
+{
+"s": "ICL.TA",
+"n": "ICL Group",
+"he": "כיל",
+"c": "stock",
+"cur": "ILA"
+},
+{
+"s": "NICE.TA",
+"n": "NICE",
+"he": "נייס",
+"c": "stock",
+"cur": "ILA"
+},
+{
+"s": "ESLT.TA",
+"n": "Elbit Systems",
+"he": "אלביט מערכות",
+"c": "stock",
+"cur": "ILA"
+},
+{
+"s": "BEZQ.TA",
+"n": "Bezeq",
+"he": "בזק",
+"c": "stock",
+"cur": "ILA"
+},
+{
+"s": "AZRG.TA",
+"n": "Azrieli Group",
+"he": "קבוצת עזריאלי",
+"c": "stock",
+"cur": "ILA"
+},
+{
+"s": "ELAL.TA",
+"n": "El Al",
+"he": "אל על",
+"c": "stock",
+"cur": "ILA"
+},
+{
+"s": "NVMI.TA",
+"n": "Nova",
+"he": "נובה",
+"c": "stock",
+"cur": "ILA"
+},
+{
+"s": "TSEM.TA",
+"n": "Tower Semiconductor",
+"he": "טאואר",
+"c": "stock",
+"cur": "ILA"
+},
+{
+"s": "ORA.TA",
+"n": "Ormat",
+"he": "אורמת",
+"c": "stock",
+"cur": "ILA"
+},
+{
+"s": "ENLT.TA",
+"n": "Enlight Energy",
+"he": "אנלייט",
+"c": "stock",
+"cur": "ILA"
+},
+{
+"s": "HARL.TA",
+"n": "Harel Insurance",
+"he": "הראל השקעות",
+"c": "stock",
+"cur": "ILA"
+},
+{
+"s": "PHOE.TA",
+"n": "Phoenix Holdings",
+"he": "הפניקס",
+"c": "stock",
+"cur": "ILA"
+},
+{
+"s": "CLIS.TA",
+"n": "Clal Insurance",
+"he": "כלל ביטוח",
+"c": "stock",
+"cur": "ILA"
+},
+{
+"s": "MGDL.TA",
+"n": "Migdal Insurance",
+"he": "מגדל ביטוח",
+"c": "stock",
+"cur": "ILA"
+},
+{
+"s": "DLEKG.TA",
+"n": "Delek Group",
+"he": "קבוצת דלק",
+"c": "stock",
+"cur": "ILA"
+},
+{
+"s": "SAE.TA",
+"n": "Shufersal",
+"he": "שופרסל",
+"c": "stock",
+"cur": "ILA"
+},
+{
+"s": "STRS.TA",
+"n": "Strauss Group",
+"he": "שטראוס",
+"c": "stock",
+"cur": "ILA"
+},
+{
+"s": "ALHE.TA",
+"n": "Alony Hetz",
+"he": "אלוני חץ",
+"c": "stock",
+"cur": "ILA"
+},
+{
+"s": "MLSR.TA",
+"n": "Melisron",
+"he": "מליסרון",
+"c": "stock",
+"cur": "ILA"
+},
+{
+"s": "BIG.TA",
+"n": "BIG Shopping Centers",
+"he": "ביג",
+"c": "stock",
+"cur": "ILA"
+},
+{
+"s": "AMOT.TA",
+"n": "Amot Investments",
+"he": "אמות",
+"c": "stock",
+"cur": "ILA"
+},
+{
+"s": "NWMD.TA",
+"n": "NewMed Energy",
+"he": "ניו-מד אנרג'י",
+"c": "stock",
+"cur": "ILA"
+},
+{
+"s": "OPCE.TA",
+"n": "OPC Energy",
+"he": "או.פי.סי אנרגיה",
+"c": "stock",
+"cur": "ILA"
+},
+{
+"s": "SPEN.TA",
+"n": "Shapir Engineering",
+"he": "שפיר הנדסה",
+"c": "stock",
+"cur": "ILA"
+},
+{
+"s": "MTRX.TA",
+"n": "Matrix IT",
+"he": "מטריקס",
+"c": "stock",
+"cur": "ILA"
+},
+{
+"s": "ONE.TA",
+"n": "One Technologies",
+"he": "וואן טכנולוגיות",
+"c": "stock",
+"cur": "ILA"
+},
+{
+"s": "BTC-USD",
+"n": "Bitcoin",
+"he": "ביטקוין",
+"c": "crypto",
+"cur": "USD",
+"cg": "bitcoin"
+},
+{
+"s": "ETH-USD",
+"n": "Ethereum",
+"he": "את'ריום",
+"c": "crypto",
+"cur": "USD",
+"cg": "ethereum"
+},
+{
+"s": "SOL-USD",
+"n": "Solana",
+"he": "סולנה",
+"c": "crypto",
+"cur": "USD",
+"cg": "solana"
+},
+{
+"s": "XRP-USD",
+"n": "XRP",
+"he": "ריפל",
+"c": "crypto",
+"cur": "USD",
+"cg": "ripple"
+},
+{
+"s": "ADA-USD",
+"n": "Cardano",
+"he": "קרדנו",
+"c": "crypto",
+"cur": "USD",
+"cg": "cardano"
+},
+{
+"s": "DOGE-USD",
+"n": "Dogecoin",
+"he": "דוג'קוין",
+"c": "crypto",
+"cur": "USD",
+"cg": "dogecoin"
+},
+{
+"s": "BNB-USD",
+"n": "BNB",
+"he": "BNB",
+"c": "crypto",
+"cur": "USD",
+"cg": "binancecoin"
+}
+]
+}
