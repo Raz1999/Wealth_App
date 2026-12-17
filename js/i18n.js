@@ -4,7 +4,7 @@ const strings = {
     'nav.addAsset':       '+ הוסף נכס',
     'nav.lang':           'EN',
     'dashboard.title':    'הנכסים שלי',
-    'dashboard.total':    'סה"כ שווי נכסים',
+    'dashboard.total':    'שווי נקי',
     'dashboard.forecast': 'תחזית ב-{years} שנה',
     'dashboard.avgReturn':'תשואה שנתית ממוצעת',
     'dashboard.monthlyPmt':'הפקדה חודשית כוללת',
@@ -26,6 +26,14 @@ const strings = {
     'type.deposit':       'פיקדון / חיסכון',
     'type.hashtalamut':   'קרן השתלמות',
     'type.custom':        'נכס חופשי',
+    'type.realestate':    'נדל"ן',
+    'type.crypto':        'קריפטו',
+    'ltype.mortgage':     'משכנתא',
+    'ltype.loan':         'הלוואה',
+    'ltype.car':          'הלוואת רכב',
+    'ltype.creditCard':   'אשראי / עסקאות',
+    'ltype.overdraft':    'מינוס בבנק',
+    'ltype.other':        'התחייבות אחרת',
     'field.currentValue':     'שווי נוכחי (₪)',
     'field.expectedReturn':   'תשואה שנתית צפויה (%)',
     'field.managementFee':    'דמי ניהול (%)',
@@ -106,6 +114,14 @@ const strings = {
     'type.deposit':       'Bank Deposit',
     'type.hashtalamut':   'Study Fund',
     'type.custom':        'Custom Asset',
+    'type.realestate':    'Real Estate',
+    'type.crypto':        'Crypto',
+    'ltype.mortgage':     'Mortgage',
+    'ltype.loan':         'Loan',
+    'ltype.car':          'Car Loan',
+    'ltype.creditCard':   'Credit Card',
+    'ltype.overdraft':    'Overdraft',
+    'ltype.other':        'Other Liability',
     'field.currentValue':     'Current Value (₪)',
     'field.expectedReturn':   'Expected Annual Return (%)',
     'field.managementFee':    'Management Fee (%)',
@@ -183,6 +199,9 @@ function t(key, vars = {}) {
   return str;
 }
 
+/** Inline bilingual string: tr('שלום', 'Hello'). Used for newer UI text. */
+function tr(he, en) { return currentLang === 'he' ? he : (en ?? he); }
+
 // CommonJS export for Jest; browser uses ES module default
-if (typeof module !== 'undefined') module.exports = { t, setLanguage, getLanguage };
-export { t, setLanguage, getLanguage };
+if (typeof module !== 'undefined') module.exports = { t, tr, setLanguage, getLanguage };
+export { t, tr, setLanguage, getLanguage };

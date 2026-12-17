@@ -1,6 +1,8 @@
 import { loadData, saveData, generateId } from './storage.js';
+import { getAssetCurrentValue } from './calculations.js';
 
-const ASSET_COLORS = ['#0077b6','#10b981','#f59e0b','#8b5cf6','#ef4444','#06b6d4','#84cc16','#f97316'];
+// Categorical palette (fixed order, CVD-validated) — assigned to assets in creation order.
+const ASSET_COLORS = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647'];
 
 const DEFAULT_ICONS = {
   portfolio:    '📈',
@@ -10,8 +12,23 @@ const DEFAULT_ICONS = {
   checking:     '💳',
   deposit:      '🏧',
   hashtalamut:  '🎓',
+  realestate:   '🏠',
+  crypto:       '🪙',
   custom:       '⭐'
 };
+
+const MAX_VALUE_HISTORY = 240;
+
+/** Append today's value to an asset's own history (one point per day). */
+function pushValuePoint(asset) {
+  const value = Math.round(getAssetCurrentValue(asset));
+  const date  = new Date().toISOString().slice(0, 10);
+  if (!Array.isArray(asset.valueHistory)) asset.valueHistory = [];
+  const last = asset.valueHistory.at(-1);
+  if (last && last.date === date) { last.value = value; }
+  else if (!last || last.value !== value) { asset.valueHistory.push({ date, value }); }
+  if (asset.valueHistory.length > MAX_VALUE_HISTORY) asset.valueHistory = asset.valueHistory.slice(-MAX_VALUE_HISTORY);
+}
 
 function listAssets() {
   return loadData().assets;
@@ -23,17 +40,22 @@ function getAsset(id) {
 
 function createAsset(type, name, extraFields = {}) {
   const data = loadData();
-  const colorIndex = data.assets.length % ASSET_COLORS.length;
+  const { icon, ...fields } = extraFields;
+  const usedColors = new Set(data.assets.map(a => a.color));
+  const color = ASSET_COLORS.find(c => !usedColors.has(c)) ?? ASSET_COLORS[data.assets.length % ASSET_COLORS.length];
+  const now = new Date().toISOString();
   const asset = {
     id:        generateId(),
     type,
     name,
-    icon:      DEFAULT_ICONS[type] ?? '⭐',
-    color:     ASSET_COLORS[colorIndex],
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-    fields:    extraFields
+    icon:      icon || DEFAULT_ICONS[type] || '⭐',
+    color,
+    createdAt: now,
+    updatedAt: now,
+    fields,
+    valueHistory: []
   };
+  pushValuePoint(asset);
   data.assets.push(asset);
   saveData(data);
   return asset;
@@ -43,14 +65,16 @@ function updateAsset(id, updates) {
   const data = loadData();
   const idx = data.assets.findIndex(a => a.id === id);
   if (idx === -1) throw new Error(`Asset ${id} not found`);
-  data.assets[idx] = {
+  const merged = {
     ...data.assets[idx],
     ...updates,
     fields: { ...data.assets[idx].fields, ...(updates.fields ?? {}) },
     updatedAt: new Date().toISOString()
   };
+  pushValuePoint(merged);
+  data.assets[idx] = merged;
   saveData(data);
-  return data.assets[idx];
+  return merged;
 }
 
 function deleteAsset(id) {
@@ -59,4 +83,13 @@ function deleteAsset(id) {
   saveData(data);
 }
 
-export { listAssets, getAsset, createAsset, updateAsset, deleteAsset, DEFAULT_ICONS };
+/** The field that holds an asset's headline value (used by quick-update). */
+function valueFieldFor(type) {
+  if (type === 'checking') return 'balance';
+  if (type === 'deposit')  return 'principal';
+  if (type === 'portfolio') return null; // value is the sum of holdings
+  return 'currentValue';
+}
+
+if (typeof module !== 'undefined') module.exports = { listAssets, getAsset, createAsset, updateAsset, deleteAsset, valueFieldFor, DEFAULT_ICONS, ASSET_COLORS };
+export { listAssets, getAsset, createAsset, updateAsset, deleteAsset, valueFieldFor, DEFAULT_ICONS, ASSET_COLORS };

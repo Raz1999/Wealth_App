@@ -107,8 +107,9 @@ function projectAsset(asset, totalMonths = 240) {
       const holdings = fields.holdings || [];
       const totalHoldingsValue = holdings.reduce((s, h) => s + (h.totalValue || 0), 0);
       const monthlyPmt = fields.monthlyContribution || 0;
+      const cash = fields.cash || 0;
       if (!holdings.length) {
-        fv = 0;
+        fv = cash + monthlyPmt * m;
       } else {
         fv = holdings.reduce((s, h) => {
           const hv = h.totalValue || 0;
@@ -120,7 +121,7 @@ function projectAsset(asset, totalMonths = 240) {
             pmt: monthlyPmt * weight,
             months: m
           });
-        }, 0);
+        }, 0) + cash;
       }
     } else {
       // gemel, kesafi, checking, custom
@@ -160,7 +161,7 @@ function totalMonthlyContribution(assets) {
  */
 function getAssetCurrentValue(asset) {
   if (asset.type === 'portfolio') {
-    return (asset.fields?.holdings || []).reduce((s, h) => s + (h.totalValue || 0), 0);
+    return (asset.fields?.holdings || []).reduce((s, h) => s + (h.totalValue || 0), 0) + (asset.fields?.cash || 0);
   }
   return asset.fields?.currentValue ?? asset.fields?.balance ?? asset.fields?.principal ?? 0;
 }
@@ -228,5 +229,131 @@ function computeRequiredMonthly(assets, settings) {
   return Math.ceil(gap * rm / (Math.pow(1 + rm, months) - 1));
 }
 
-if (typeof module !== 'undefined') module.exports = { projectStandard, projectPension, projectDeposit, projectAsset, totalMonthlyContribution, getHoldingRate, getAssetCurrentValue, computeTargetForecast, getPortfolioEffectiveReturn, computeRequiredMonthly };
-export { projectStandard, projectPension, projectDeposit, projectAsset, totalMonthlyContribution, getHoldingRate, getAssetCurrentValue, computeTargetForecast, getPortfolioEffectiveReturn, computeRequiredMonthly };
+
+/* ─── Portfolio / planning helpers ─────────────────────────────── */
+
+/** Expected annual return (%) for any asset, before fees for non-portfolio types. */
+function assetAnnualReturn(asset) {
+  if (asset.type === 'portfolio') return getPortfolioEffectiveReturn(asset);
+  return asset.fields?.expectedReturn || asset.fields?.interestRate || 0;
+}
+
+/** Value-weighted average annual return (%) across assets. */
+function avgAnnualReturn(assets) {
+  const totalValue = assets.reduce((s, a) => s + getAssetCurrentValue(a), 0);
+  if (!totalValue) return 0;
+  return assets.reduce((s, a) => s + (getAssetCurrentValue(a) / totalValue) * assetAnnualReturn(a), 0);
+}
+
+/** Sum of projected values of all assets after `months`. */
+function projectedTotal(assets, months) {
+  return assets.reduce((s, a) => s + (projectAsset(a, months).at(-1)?.value ?? 0), 0);
+}
+
+/** Annual fee (%) charged on accumulated balance. */
+function assetFee(asset) {
+  return asset.fields?.managementFee || 0;
+}
+
+/**
+ * How much fees cost over `months`: projected value with fees set to zero
+ * minus projected value with the current fees.
+ */
+function feeImpact(asset, months) {
+  const withFees = projectAsset(asset, months).at(-1)?.value ?? 0;
+  const noFeeFields = { ...asset.fields, managementFee: 0, depFee: 0 };
+  const noFees = projectAsset({ ...asset, fields: noFeeFields }, months).at(-1)?.value ?? 0;
+  return Math.max(0, noFees - withFees);
+}
+
+function monthsToRetirement(settings) {
+  const age = settings.currentAge || 0;
+  const ret = settings.retirementAge || 67;
+  return age > 0 ? Math.max(0, (ret - age) * 12) : 0;
+}
+
+/** Assets that can fund early financial independence (not pension, not your home). */
+const NON_INVESTABLE = ['pension', 'realestate'];
+function investableAssets(assets) {
+  return assets.filter(a => !NON_INVESTABLE.includes(a.type));
+}
+
+/**
+ * Financial-independence analysis.
+ * FI number = annual retirement spending / withdrawal rate.
+ * Finds the first year where investable assets (in today's money) reach it.
+ */
+function fiAnalysis(assets, settings, maxYears = 50) {
+  const monthlySpend = settings.retirementExpenses || settings.monthlyExpenses || 0;
+  const wr   = (settings.withdrawalRate || 4) / 100;
+  const infl = (settings.inflationRate || 0) / 100;
+  const fiNumber = monthlySpend > 0 ? (monthlySpend * 12) / wr : 0;
+  const inv = investableAssets(assets);
+  const currentInvestable = inv.reduce((s, a) => s + getAssetCurrentValue(a), 0);
+  const series = [];
+  let yearsToFi = null;
+  for (let y = 0; y <= maxYears; y++) {
+    const nominal = projectedTotal(inv, y * 12);
+    const real = nominal / Math.pow(1 + infl, y);
+    series.push({ year: y, real: Math.round(real) });
+    if (yearsToFi === null && fiNumber > 0 && real >= fiNumber) yearsToFi = y;
+  }
+  const progress = fiNumber > 0 ? Math.min(1, currentInvestable / fiNumber) : 0;
+  const ageAtFi = yearsToFi !== null && settings.currentAge ? settings.currentAge + yearsToFi : null;
+  const safeMonthlyIncomeToday = (currentInvestable * wr) / 12;
+  return { fiNumber, currentInvestable, progress, yearsToFi, ageAtFi, series, safeMonthlyIncomeToday };
+}
+
+/**
+ * Estimated monthly pension annuity at retirement: projected pension balance / conversion factor.
+ * Returns { nominal, real, balanceAtRetirement, years }.
+ */
+function pensionAnnuity(assets, settings) {
+  const months = monthsToRetirement(settings);
+  const pensions = assets.filter(a => a.type === 'pension');
+  const balanceAtRetirement = projectedTotal(pensions, months);
+  const factor = settings.annuityFactor || 200;
+  const nominal = factor > 0 ? balanceAtRetirement / factor : 0;
+  const years = months / 12;
+  const real = nominal / Math.pow(1 + (settings.inflationRate || 0) / 100, years);
+  return { nominal, real, balanceAtRetirement, years, hasAge: (settings.currentAge || 0) > 0 };
+}
+
+/** Holdings breakdown for a portfolio: [{ticker, name, value, pct, gain, gainPct}] sorted by value. */
+function holdingsBreakdown(asset) {
+  const holdings = asset.fields?.holdings || [];
+  const total = holdings.reduce((s, h) => s + (h.totalValue || 0), 0);
+  const grand = total + (asset.fields?.cash || 0);
+  return holdings
+    .map(h => {
+      const value = h.totalValue || 0;
+      const cost  = h.costBasis || 0;
+      return {
+        ticker: h.ticker, name: h.name || h.ticker, value,
+        currency: h.currency || 'ILS', price: h.price ?? null, change: h.dayChangePct ?? null,
+        pct: grand ? value / grand * 100 : 0,
+        cost, gain: cost ? value - cost : null, gainPct: cost ? (value - cost) / cost * 100 : null,
+        rate: getHoldingRate(h) * 100,
+      };
+    })
+    .concat((asset.fields?.cash || 0) > 0 ? [{
+      ticker: 'CASH', name: 'מזומן', isCash: true, value: asset.fields.cash,
+      pct: (total + asset.fields.cash) ? asset.fields.cash / (total + asset.fields.cash) * 100 : 0,
+      cost: 0, gain: null, gainPct: null, rate: 0,
+    }] : [])
+    .sort((a, b) => b.value - a.value);
+}
+
+/** Unrealized gain and estimated capital-gains tax (25%) for a portfolio, using cost basis where entered. */
+function portfolioTax(asset, taxRate = 0.25) {
+  const rows = holdingsBreakdown(asset).filter(r => r.cost > 0);
+  const gain = rows.reduce((s, r) => s + (r.value - r.cost), 0);
+  const tax  = Math.max(0, gain) * taxRate;
+  return { gain, tax, covered: rows.length, total: (asset.fields?.holdings || []).length };
+}
+
+const _exports = { projectStandard, projectPension, projectDeposit, projectAsset, totalMonthlyContribution, getHoldingRate, getAssetCurrentValue, computeTargetForecast, getPortfolioEffectiveReturn, computeRequiredMonthly,
+  assetAnnualReturn, avgAnnualReturn, projectedTotal, assetFee, feeImpact, monthsToRetirement, investableAssets, fiAnalysis, pensionAnnuity, holdingsBreakdown, portfolioTax };
+if (typeof module !== 'undefined') module.exports = _exports;
+export { projectStandard, projectPension, projectDeposit, projectAsset, totalMonthlyContribution, getHoldingRate, getAssetCurrentValue, computeTargetForecast, getPortfolioEffectiveReturn, computeRequiredMonthly,
+  assetAnnualReturn, avgAnnualReturn, projectedTotal, assetFee, feeImpact, monthsToRetirement, investableAssets, fiAnalysis, pensionAnnuity, holdingsBreakdown, portfolioTax };

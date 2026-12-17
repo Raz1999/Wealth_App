@@ -49,12 +49,18 @@ describe('snapshotNetWorth', () => {
     expect(history[0].month).toBe(expected);
   });
 
-  test('does not add duplicate snapshot for same month', () => {
+  test('same month updates the existing entry to the latest value', () => {
     snapshotNetWorth(500000);
     snapshotNetWorth(520000);
     const { history } = loadData();
     expect(history).toHaveLength(1);
-    expect(history[0].value).toBe(500000);
+    expect(history[0].value).toBe(520000);
+  });
+
+  test('stores an optional assets/liabilities breakdown', () => {
+    snapshotNetWorth(400000, { assets: 500000, liabilities: 100000 });
+    const { history } = loadData();
+    expect(history[0]).toMatchObject({ value: 400000, assets: 500000, liabilities: 100000 });
   });
 
   test('returns true when new snapshot added', () => {
@@ -72,16 +78,29 @@ describe('snapshotNetWorth', () => {
     expect(history[0].value).toBe(500001);
   });
 
-  test('trims to last 60 months when over limit', () => {
+  test('trims to last 120 months when over limit', () => {
     const data = loadData();
-    data.history = Array.from({ length: 60 }, (_, i) => ({
-      month: `20${String(20 + Math.floor(i / 12)).padStart(2,'0')}-${String((i % 12) + 1).padStart(2,'0')}`,
+    data.history = Array.from({ length: 120 }, (_, i) => ({
+      month: `20${String(10 + Math.floor(i / 12)).padStart(2,'0')}-${String((i % 12) + 1).padStart(2,'0')}`,
       value: i * 1000,
     }));
     saveData(data);
     snapshotNetWorth(999999);
     const { history } = loadData();
-    expect(history).toHaveLength(60);
+    expect(history).toHaveLength(120);
     expect(history[history.length - 1].value).toBe(999999);
+  });
+});
+
+describe('normalize / migration', () => {
+  test('old v1 data without liabilities or profile gets defaults filled in', () => {
+    localStorage.setItem('mywealth_data', JSON.stringify({ assets: [{ id: 'a' }], settings: { language: 'en', darkMode: true } }));
+    const d = loadData();
+    expect(d.liabilities).toEqual([]);
+    expect(d.history).toEqual([]);
+    expect(d.settings.language).toBe('en');
+    expect(d.settings.darkMode).toBe(true);
+    expect(d.settings.retirementAge).toBe(67);
+    expect(d.settings.withdrawalRate).toBe(4);
   });
 });

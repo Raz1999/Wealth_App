@@ -43,3 +43,33 @@ describe('parseYahooResponse', () => {
     expect(parseYahooResponse(null)).toBeNull();
   });
 });
+
+const { parseYahooQuote, toILS, dayChangePct } = require('../js/market.js');
+
+describe('parseYahooQuote', () => {
+  test('reads price, currency, previous close and name', () => {
+    const q = parseYahooQuote({ chart: { result: [{ meta: { regularMarketPrice: 1500, currency: 'ILA', chartPreviousClose: 1450, longName: 'Teva', regularMarketTime: 1700000000 } }] } });
+    expect(q).toMatchObject({ price: 1500, currency: 'ILA', previousClose: 1450, name: 'Teva', time: 1700000000000 });
+  });
+  test('returns null without a numeric price', () => {
+    expect(parseYahooQuote({ chart: { result: [{ meta: {} }] } })).toBeNull();
+  });
+});
+
+describe('toILS', () => {
+  test('TASE agorot are divided by 100', () => { expect(toILS(1500, 'ILA')).toBe(15); });
+  test('shekel prices pass through', () => { expect(toILS(15, 'ILS')).toBe(15); });
+  test('USD converted with fx rate', () => { expect(toILS(100, 'USD', { USD: 3.7 })).toBeCloseTo(370); });
+  test('pence converted via GBP', () => { expect(toILS(200, 'GBp', { GBP: 4.5 })).toBeCloseTo(9); });
+  test('unknown fx returns null', () => { expect(toILS(100, 'JPY', {})).toBeNull(); });
+});
+
+test('dayChangePct', () => {
+  expect(dayChangePct({ price: 110, previousClose: 100 })).toBeCloseTo(10);
+  expect(dayChangePct({ price: 110, previousClose: null })).toBeNull();
+});
+
+test('tickerForYahoo upper-cases and keeps FX symbols', () => {
+  expect(tickerForYahoo('voo')).toBe('VOO');
+  expect(tickerForYahoo('USDILS=X')).toBe('USDILS=X');
+});

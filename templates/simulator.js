@@ -1,6 +1,8 @@
-import { t, getLanguage } from '../js/i18n.js';
+import { t, tr, getLanguage } from '../js/i18n.js';
+import { pageHeader } from './ui.js';
 import { listAssets } from '../js/assets.js';
 import { formatCurrency, escapeHtml } from '../js/utils.js';
+import { getAssetCurrentValue } from '../js/calculations.js';
 import {
   getSimHorizon, getOverrides, isAccordionOpen,
   baselineTotal, scenarioTotal,
@@ -63,7 +65,7 @@ function sliderRow(assetId, field, label, value, min, max, step, isCurrency, dec
         <span class="sim-slider-label">${label}</span>
         <span class="sim-slider-val" id="sim-val-${assetId}-${field}">${displayVal}</span>
       </div>
-      <input type="range" class="sim-range"
+      <input type="range" class="sim-range" aria-label="${label}"
              min="${min}" max="${max}" step="${step}" value="${value}"
              oninput="window.__simSlider('${assetId}','${field}',this.value)">
     </div>`;
@@ -132,23 +134,23 @@ function renderAccordionRow(asset) {
   const id   = asset.id;
   const open = isAccordionOpen(id);
   const f    = asset.fields;
-  const val  = f.currentValue || f.balance || f.principal || 0;
+  const val  = getAssetCurrentValue(asset);
 
   return `
     <div class="sim-acc-row card" id="sim-acc-${id}">
-      <div class="sim-acc-header" onclick="window.__simToggle('${id}')">
+      <button type="button" class="sim-acc-header" aria-expanded="${open}" aria-controls="sim-acc-body-${id}" onclick="window.__simToggle('${id}')">
         <div style="display:flex;align-items:center;gap:10px">
           <div class="asset-icon" style="background:${asset.color}22">${escapeHtml(asset.icon)}</div>
           <div>
-            <div style="font-size:14px;font-weight:700">${escapeHtml(asset.name)}</div>
+            <div class="row-title">${escapeHtml(asset.name)}</div>
             <div class="text-muted" style="font-size:11px">${formatCurrency(val)}</div>
           </div>
         </div>
         <div style="display:flex;align-items:center;gap:8px">
           <span class="badge" id="sim-delta-badge-${id}" style="display:none"></span>
-          <span style="font-size:16px;color:var(--text-muted)">${open ? '▲' : '▼'}</span>
+          <span style="font-size:16px;color:var(--text-muted)" aria-hidden="true">${open ? '▲' : '▼'}</span>
         </div>
-      </div>
+      </button>
       <div class="sim-acc-body" id="sim-acc-body-${id}" style="display:${open ? '' : 'none'}">
         ${renderAccordionBody(asset)}
       </div>
@@ -186,9 +188,7 @@ export function renderSimulator(focusedId) {
   const assets = listAssets();
 
   if (!assets.length) {
-    return `<div class="page"><div class="card">
-      <p style="text-align:center;padding:32px;color:var(--text-muted)">${t('sim.noAssets')}</p>
-    </div></div>`;
+    return `<div class="page">${pageHeader(t('sim.title'))}<div class="card empty-mini">${t('sim.noAssets')}</div></div>`;
   }
 
   const displayAssets = focusedId ? assets.filter(a => a.id === focusedId) : assets;
@@ -201,10 +201,7 @@ export function renderSimulator(focusedId) {
 
   return `
     <div class="page">
-      <div class="flex-between">
-        <button class="btn btn-ghost btn-sm" onclick="window.__navigate('#dashboard')">${t('sim.back')}</button>
-        <span class="section-label">${t('sim.title')}</span>
-      </div>
+      ${pageHeader(t('sim.title'), { sub: tr('שנה הפקדות, תשואה ודמי ניהול — וראה מיד את ההשפעה', 'Change contributions, returns and fees — see the impact instantly') })}
 
       ${renderTabs(assets, focusedId)}
       ${renderImpactBar(displayAssets, horizonMonths)}
@@ -214,7 +211,7 @@ export function renderSimulator(focusedId) {
           <span class="section-label">
             ${t('sim.horizon')}: <span id="sim-horizon-label">${fmtYears(horizonMonths)}</span>
           </span>
-          <input type="range" class="sim-range" id="sim-horizon-slider"
+          <input type="range" class="sim-range" id="sim-horizon-slider" aria-label="${t('sim.horizon')}"
                  min="12" max="360" step="12" value="${horizonMonths}" style="width:180px"
                  oninput="window.__simHorizon(this.value)">
         </div>
