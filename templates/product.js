@@ -252,6 +252,36 @@ export function renderOutlook(asset, years) {
     </div>`;
 }
 
+/** Where the site's repository is, so we can link to its watchlist file (GitHub Pages only). */
+function repoUrl() {
+  const { hostname, pathname } = window.location;
+  if (!hostname.endsWith('.github.io')) return 'https://github.com/Raz1999/Wealth_App';
+  return `https://github.com/${hostname.split('.')[0]}/${pathname.split('/')[1]}`;
+}
+
+/** Explain holdings without an automatic price, and how to get one. */
+function manualHint(holdings) {
+  const manual = holdings.filter(h => h.ticker && h.priceSource === 'manual');
+  if (!manual.length) return '';
+  const byNumber = manual.filter(h => /^\d{5,9}(\.TA)?$/i.test(h.ticker));
+  const bySymbol = manual.filter(h => !/^\d{5,9}(\.TA)?$/i.test(h.ticker));
+  return `
+    <details class="manual-hint">
+      <summary>ℹ️ ${tr(`${manual.length} ניירות בשווי ידני — איך מקבלים מחיר אוטומטי?`, `${manual.length} holdings use a manual value — how to get automatic prices?`)}</summary>
+      ${byNumber.length ? `<p><strong>${byNumber.map(h => esc(h.name || h.ticker)).join(', ')}</strong> — ${tr(
+        'אם זו קרן סל, חפש אותה לפי שם המנהל והמדד (למשל "קסם 125" או "תכלית S&P") — כמעט כל קרנות הסל ברשימה, ואפשר להשוות את המחיר ליחידה שמוצג לך באפליקציה. קרנות נאמנות (לא סל) אין להן מקור מחירים חופשי — עדכן את השווי בעדכון החודשי.',
+        'If it is an Israeli ETF, search by manager and index (e.g. "KSM 125") and compare the unit price. Israeli mutual funds have no free price source — update their value monthly.')}</p>` : ''}
+      ${bySymbol.length ? `<p><strong class="ltr">${bySymbol.map(h => esc(h.ticker)).join(', ')}</strong> — ${tr(
+        'אם לנייר יש סימבול ב-Yahoo Finance, הוסף אותו לרשימת המעקב והמחיר יתעדכן אוטומטית מהעדכון הבא (עד 3 שעות). שים לב: הרשימה ציבורית במאגר (רק שם הנייר, בלי כמויות).',
+        'If it has a Yahoo Finance symbol, add it to the watchlist and it will be priced from the next update (within 3 hours). Note: the list is public in the repository (symbol only, no amounts).')}</p>
+      <div class="btn-row tight">
+        <a class="btn btn-ghost btn-sm" href="${repoUrl()}/edit/main/data/watchlist.json" target="_blank" rel="noopener"
+           onclick="navigator.clipboard?.writeText(${esc(JSON.stringify(bySymbol.map(h => h.ticker).join(', ')))})">${tr('פתח את רשימת המעקב ב-GitHub', 'Open the watchlist on GitHub')} ↗</a>
+        <span class="form-hint">${tr('הסימבולים הועתקו — הדבק אותם בתוך "symbols"', 'Symbols are copied — paste them into "symbols"')}</span>
+      </div>` : ''}
+    </details>`;
+}
+
 function renderPortfolioSummary(asset, mode = 'holding') {
   const f = asset.fields || {};
   const holdings = f.holdings || [];
@@ -296,6 +326,7 @@ function renderPortfolioSummary(asset, mode = 'holding') {
         </div>
       </div>
       <div id="prices-status" class="status-line" role="status" aria-live="polite"></div>
+      ${manualHint(holdings)}
       ${donutBlock('chart-holdings', slices, { centerLabel: tr('שווי התיק', 'Portfolio value'), centerValue: formatCurrency(total), emptyText: tr('הוסף אחזקות בעריכת הפרטים למטה', 'Add holdings in the edit form below') })}
     </section>
 

@@ -1,0 +1,34 @@
+name: Refresh securities catalog
+
+# Weekly: re-discover Israeli ETFs (קרנות סל) on Yahoo and re-validate data/candidates.json.
+# Commits data/catalog-auto.json when it changed; the next price-feed run publishes it.
+on:
+  schedule:
+    - cron: '41 4 * * 6'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: catalog
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Build catalog
+        run: node tools/build-catalog.mjs
+      - name: Commit if changed
+        run: |
+          if git diff --quiet -- data/catalog-auto.json; then echo "no change"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/catalog-auto.json
+          git commit -m "chore: refresh securities catalog"
+          git push

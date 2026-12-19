@@ -2,7 +2,7 @@ import { setLanguage, getLanguage, t, tr } from './i18n.js';
 import { loadData, saveData, clearData, snapshotNetWorth, normalize } from './storage.js';
 import { listAssets, getAsset, createAsset, updateAsset, deleteAsset, defaultAssetName } from './assets.js';
 import { listLiabilities, getLiability, createLiability, updateLiability, deleteLiability, projectLiability, totalLiabilities } from './liabilities.js';
-import { refreshPortfolioHoldings, loadCatalog, searchCatalog, lookupSymbol, isSecurityNumber, normalizeSymbol } from './market.js';
+import { refreshPortfolioHoldings, loadCatalog, loadFeed, quoteFromFeed, searchCatalog, lookupSymbol, isSecurityNumber, normalizeSymbol } from './market.js';
 import { projectAsset, computeTargetForecast, getAssetCurrentValue, computeRequiredMonthly, fiAnalysis, portfolioOutlook, ASSET_CLASSES } from './calculations.js';
 import { trackRate } from './reviews.js';
 import { renderProjectionChart, renderAllocationChart, renderHistoryChart, renderBarChart } from './charts.js';
@@ -34,6 +34,7 @@ const NEUTRAL = '#8c8c8c';
 let _allocMode = 'type';
 let _holdingsMode = 'holding';
 let _dashHorizon = 240;
+let _dashChart = 'forecast';
 let _lastBase = null;
 
 function navigate(hash) { window.location.hash = hash; }
@@ -137,19 +138,20 @@ function route() {
     const totalL = totalLiabilities(pre.liabilities);
     if (pre.assets.length || pre.liabilities.length) snapshotNetWorth(totalA - totalL, { assets: Math.round(totalA), liabilities: Math.round(totalL) });
     const data = loadData();
-    mount(renderDashboard({ ...data, insights: insightsFor(data), allocMode: _allocMode, horizon: _dashHorizon }), 'dashboard');
-    renderGlobalChart(_dashHorizon);
+    mount(renderDashboard({ ...data, insights: insightsFor(data), allocMode: _allocMode, horizon: _dashHorizon, chartMode: _dashChart }), 'dashboard');
+    if (document.getElementById('chart-global')) renderGlobalChart(_dashHorizon);
     const slices = buildAllocationSlices(data.assets, _allocMode);
     if (slices.length) renderAllocationChart('chart-allocation', slices, {
       onClick: _allocMode === 'asset' ? (i) => slices[i]?.hash && navigate(slices[i].hash) : undefined,
     });
-    if (data.history.length >= 2) renderHistoryChart('chart-history', data.history, { color: PRIMARY() });
+    if (document.getElementById('chart-history')) renderHistoryChart('chart-history', data.history, { color: PRIMARY() });
 
   } else if (base === 'product') {
     if (param === 'new' && !type) { mount(renderTypePicker(), 'add'); }
     else {
       const assetId = param === 'new' ? null : param;
       mount(renderProduct(assetId, type, { settings: loadData().settings, holdingsMode: _holdingsMode }), assetId ? 'dashboard' : 'add');
+      if (type === 'portfolio' || getAsset(assetId)?.type === 'portfolio') warmSearch();
       const asset = assetId ? getAsset(assetId) : null;
       if (asset) {
         if (asset.type === 'portfolio') { renderHoldingsDonut(asset); renderOutlookChart(asset, 10); }
@@ -251,16 +253,26 @@ window.__setOutlook = (years, btn) => {
 // Catalog `he` is the real Hebrew name only for TASE securities; for foreign ones it is a search keyword.
 const displayName = it => (it.cur === 'ILA' && it.he) ? it.he : it.n;
 let _catalogItems = [];
-loadCatalog().then(items => { _catalogItems = items; });
+let _acFeed = null;
+function warmSearch() {
+  if (!_catalogItems.length) loadCatalog().then(items => { _catalogItems = items; });
+  if (!_acFeed) loadFeed().then(f => { _acFeed = f; });
+}
 
 function acItems(input) {
   const q = input.value.trim();
-  const res = q ? searchCatalog(_catalogItems, q, 8) : [];
+  const res = q ? searchCatalog(_catalogItems, q, 10) : [];
+  // A symbol from the watchlist: priced in the feed but not in the catalogs.
+  const sym = normalizeSymbol(q);
+  const fq = _acFeed?.quotes?.[sym];
+  if (fq && !res.some(r => r.s === sym)) res.unshift({ s: sym, n: fq.name || sym, c: 'stock', cur: fq.currency });
   const out = res.map(it => ({ kind: 'item', it }));
   if (q && isSecurityNumber(q) && !res.some(r => r.s === normalizeSymbol(q)))
     out.push({ kind: 'manual', label: tr(`נייר מספר ${q} — הזנה ידנית של שם ושווי`, `Security #${q} — enter name & value manually`) });
   else if (q && !res.length)
-    out.push({ kind: 'manual', label: tr(`"${q}" לא ברשימה — הזן שווי ידנית`, `"${q}" not in list — enter value manually`) });
+    out.push({ kind: 'manual', label: tr(`"${q}" לא ברשימה — הזן שם ושווי ידנית`, `"${q}" not in list — enter name & value manually`) });
+  else if (q)
+    out.push({ kind: 'manual', label: tr('לא מצאת? הזן שם ושווי ידנית', 'Not here? Enter name & value manually') });
   return out;
 }
 
@@ -272,13 +284,23 @@ function acRender(input) {
   list.innerHTML = items.map((x, i) => x.kind === 'item'
     ? `<li role="option" id="ac-${i}" class="ac-opt" onmousedown="event.preventDefault();window.__acPick(this, ${i})">
          <span class="ac-sym ltr">${x.it.s}</span><span class="ac-name">${displayName(x.it)}</span>
-         <span class="ac-cls">${tr(ASSET_CLASSES[x.it.c]?.he || '', ASSET_CLASSES[x.it.c]?.en || '')}</span></li>`
+         <span class="ac-cls">${acPrice(x.it)}${tr(ASSET_CLASSES[x.it.c]?.he || '', ASSET_CLASSES[x.it.c]?.en || '')}${x.it.auto && x.it.n ? ` · <span class="ltr">${x.it.n}</span>` : ''}</span></li>`
     : `<li role="option" id="ac-${i}" class="ac-opt ac-manual" onmousedown="event.preventDefault();window.__acPick(this, ${i})">✍️ ${x.label}</li>`).join('');
   list.hidden = false; input.setAttribute('aria-expanded', 'true');
 }
 
+/** Price per unit in ₪ — lets you match the fund to the unit price shown in your broker app. */
+function acPrice(it) {
+  const q = quoteFromFeed(_acFeed, it.s);
+  if (!q?.priceILS) return '';
+  const p = q.priceILS;
+  return `<strong class="ltr">₪${p.toLocaleString('en-US', { maximumFractionDigits: p < 100 ? 2 : 0 })}</strong> · `;
+}
+
 window.__acInput = (input) => {
-  if (!_catalogItems.length) loadCatalog().then(items => { _catalogItems = items; acRender(input); });
+  if (!_catalogItems.length || !_acFeed) {
+    Promise.all([loadCatalog(), loadFeed()]).then(([items, feed]) => { _catalogItems = items; _acFeed = feed; acRender(input); });
+  }
   acRender(input);
 };
 window.__acClose = (input) => {
@@ -422,13 +444,12 @@ function autoRefreshIfStale() {
 // ─── Global handlers (called from inline handlers in templates) ───
 window.__navigate = navigate;
 
-window.__setAllocMode = (mode) => { _allocMode = mode; route(); };
+/** Re-render the current page without jumping to the top. */
+function rerender() { const y = window.scrollY; route(); window.scrollTo({ top: y }); }
 
-window.__setHorizon = (months, btn) => {
-  _dashHorizon = months;
-  btn.parentElement.querySelectorAll('.seg-btn').forEach(b => { b.classList.toggle('active', b === btn); b.setAttribute('aria-pressed', b === btn); });
-  renderGlobalChart(months);
-};
+window.__setAllocMode = (mode) => { _allocMode = mode; rerender(); };
+window.__setDashChart = (mode) => { _dashChart = mode; rerender(); };
+window.__setHorizon = (months) => { _dashHorizon = months; rerender(); };
 
 window.__setProductHorizon = (months, btn) => {
   btn.parentElement.querySelectorAll('.seg-btn').forEach(b => { b.classList.toggle('active', b === btn); b.setAttribute('aria-pressed', b === btn); });

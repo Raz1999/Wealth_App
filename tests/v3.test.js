@@ -118,3 +118,22 @@ describe('default names', () => {
     expect(defaultAssetName('קרן פנסיה', ['הראל', 'קרן פנסיה 3'])).toBe('קרן פנסיה 4');
   });
 });
+
+describe('extended catalog search (Israeli ETFs)', () => {
+  const all = [...catalog, ...require('../data/catalog-auto.json').items.map(i => ({ ...i, auto: true }))];
+  const syms = q => searchCatalog(all, q, 10).map(i => i.s);
+  test('manager + index number finds TA-125 funds', () => {
+    const r = searchCatalog(all, 'קסם 125', 10);
+    expect(r.length).toBeGreaterThan(0);
+    r.forEach(i => expect(i.he).toContain('125'));
+  });
+  test('Hebrew quote marks are optional', () => { expect(syms('תא 125')).toEqual(syms('ת"א 125')); });
+  test('numbers match whole words only', () => { expect(syms('קסם 125')).not.toContain('KSM-F125.TA'); });
+  test('exact Yahoo symbol ranks first', () => { expect(syms('TCH-F2')[0]).toBe('TCH-F2.TA'); });
+  test('English manager name works', () => { expect(syms('Harel 125').every(s => s.startsWith('HRL-'))).toBe(true); });
+  test('curated list ranks before the auto list', () => { expect(syms('S&P 500')[0]).toBe('VOO'); });
+  test('auto items are classified with known classes', () => {
+    const { ASSET_CLASSES } = require('../js/calculations.js');
+    require('../data/catalog-auto.json').items.forEach(i => expect(ASSET_CLASSES[i.c]).toBeTruthy());
+  });
+});

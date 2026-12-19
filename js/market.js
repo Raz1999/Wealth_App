@@ -7,11 +7,13 @@
  * 3. FX fallback: Frankfurter (ECB rates, keyless, CORS-enabled) if the feed has no rate.
  * 4. Anything else (e.g. Israeli mutual funds by security number): the user enters the value.
  *
- * Symbol search uses the bundled catalog data/securities.json (instant, offline).
+ * Symbol search uses the bundled catalogs: data/securities.json (curated) + data/catalog-auto.json
+ * (all Israeli ETFs on Yahoo and more stocks, rebuilt weekly by tools/build-catalog.mjs).
  */
 
 const FEED_URL = './data/prices.json';
 const CATALOG_URL = './data/securities.json';
+const CATALOG_AUTO_URL = './data/catalog-auto.json';
 const COINGECKO = 'https://api.coingecko.com/api/v3/simple/price';
 const FRANKFURTER = 'https://api.frankfurter.app/latest';
 const TIMEOUT_MS = 8000;
@@ -70,25 +72,41 @@ function dayChangePct(q) {
   return (q.price - q.previousClose) / q.previousClose * 100;
 }
 
+/** Normalize text for search: case, Hebrew quote marks (ת"א → תא), hyphens. */
+function normSearch(x) {
+  return String(x || '').toLowerCase().replace(/["'״׳`]/g, '').replace(/[-_/,()]+/g, ' ').replace(/\s+/g, ' ').trim();
+}
+const SYNONYMS = [[/אס ?אנד ?פי|snp|s ?& ?p/g, 's&p'], [/תל ?אביב/g, 'תא'], [/נסדק|נאסדאק/g, 'נאסדק'], [/ביטקוין/g, 'bitcoin']];
+const _hay = new WeakMap();
+
 /**
- * Search the catalog. Matches symbol prefix first, then name (English or Hebrew) containing the query.
- * Returns up to `limit` items.
+ * Search the catalog. Every word typed must appear in the symbol, English name or Hebrew name
+ * ("קסם 125" finds "קסם סל ת"א 125"). Exact / prefix symbol matches rank first, then the curated
+ * list before the auto-generated one. Returns up to `limit` items.
  */
 function searchCatalog(items, query, limit = 8) {
-  const q = String(query || '').trim().toLowerCase();
+  const raw = String(query || '').trim().toLowerCase();
+  let q = normSearch(query);
   if (!q) return [];
+  SYNONYMS.forEach(([re, to]) => { q = q.replace(re, to); });
+  const tokens = q.split(' ');
   const scored = [];
   for (const it of items) {
     const s = it.s.toLowerCase(), base = s.split(/[.-]/)[0];
-    const n = (it.n || '').toLowerCase(), he = (it.he || '');
+    let hay = _hay.get(it);
+    if (!hay) { hay = normSearch(`${it.s} ${it.n || ''} ${it.he || ''}`); _hay.set(it, hay); }
     let score = -1;
-    if (s === q || base === q) score = 0;
-    else if (s.startsWith(q)) score = 1;
-    else if (n.startsWith(q) || he.startsWith(q)) score = 2;
-    else if (n.includes(q) || he.includes(q)) score = 3;
-    if (score >= 0) scored.push([score, s.length, it]);
+    if (s === raw || base === raw || s.split('.')[0] === raw || s === q) score = 0;
+    else if (s.startsWith(raw) || s.startsWith(q)) score = 1;
+    else {
+      // Each typed word must start a word of the name (numbers must match whole: "125" ≠ "F125").
+      const words = hay.split(' ');
+      const hit = t => /^\d+$/.test(t) ? words.includes(t) : words.some(w => w.startsWith(t)) || (t.length >= 3 && hay.includes(t));
+      if (tokens.every(hit)) score = words.slice(1).some(w => w.startsWith(tokens[0])) ? 2 : 3;
+    }
+    if (score >= 0) scored.push([score, it.auto ? 1 : 0, (it.he || it.n || '').length, it]);
   }
-  return scored.sort((a, b) => a[0] - b[0] || a[1] - b[1]).slice(0, limit).map(x => x[2]);
+  return scored.sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]).slice(0, limit).map(x => x[3]);
 }
 
 /** Look up a quote in the feed and return it priced in ₪, or null. */
@@ -114,7 +132,12 @@ async function fetchJson(url) {
 
 async function loadCatalog() {
   if (_catalog) return _catalog;
-  try { _catalog = (await fetchJson(CATALOG_URL)).items || []; } catch { _catalog = []; }
+  const [base, auto] = await Promise.all([
+    fetchJson(CATALOG_URL).then(j => j.items || []).catch(() => []),
+    fetchJson(CATALOG_AUTO_URL).then(j => (j.items || []).map(i => ({ ...i, auto: true }))).catch(() => []),
+  ]);
+  const seen = new Set(base.map(i => i.s));
+  _catalog = [...base, ...auto.filter(i => !seen.has(i.s))];
   return _catalog;
 }
 
